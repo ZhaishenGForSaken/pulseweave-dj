@@ -1,104 +1,170 @@
-# PulseWeave · AI DJ Workstation
+<p align="center">
+  <img src="docs/assets/pulseweave-logo.png" alt="PulseWeave logo" width="112" />
+</p>
 
-**v0.1.0-alpha.2** · Repository: `pulseweave-dj`
+<h1 align="center">PulseWeave</h1>
 
-Windows desktop DJ workstation with independent A/B music generation and playback, a real-time mixer, and automatic transitions.
+<p align="center">
+  <strong>AI-powered dual-deck DJ workstation for Windows</strong><br />
+  Music generation, intelligent track analysis, and continuous beat-aligned mixing.
+</p>
 
-## Windows quick start
+<p align="center">
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/releases">
+    <img src="https://img.shields.io/github/v/release/ZhaishenGForSaken/pulseweave-dj?include_prereleases&style=flat-square&color=56cdbb" alt="GitHub Release" />
+  </a>
+  <a href="#installation">
+    <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11 x64" />
+  </a>
+  <a href="#music-generation-backends">
+    <img src="https://img.shields.io/badge/Generation-Local%20%2B%20API-a78bfa?style=flat-square" alt="Local and API generation" />
+  </a>
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/stargazers">
+    <img src="https://img.shields.io/github/stars/ZhaishenGForSaken/pulseweave-dj?style=flat-square&color=ffbd70" alt="GitHub stars" />
+  </a>
+</p>
 
-Download the Windows x64 installer from the [GitHub release](https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/tag/v0.1.0-alpha.2) and run it. Launch PulseWeave from the Start menu or the installed shortcut. The installer includes the desktop application, Python runtime and audio/UI dependencies; no Python installation or virtual environment is needed.
+<p align="center">
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.1.0-alpha.2/PulseWeave-Setup-v0.1.0-alpha.2-windows-x64.exe"><strong>Download Windows Installer</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/releases">Releases</a>
+  &nbsp;·&nbsp;
+  <a href="使用说明.md">中文使用指南</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/issues">Issues</a>
+</p>
 
-The alpha installer is unsigned. Its SHA-256 checksum is provided with the release.
+![PulseWeave DJ workspace showing dual decks, waveforms and the central mixer](docs/assets/workstation.png)
 
-In Settings, choose **Demo** to exercise the mixer immediately, an API backend to use a hosted generation service, or **Local ACE-Step** to install and start the local model. Local model setup requires Internet access, additional disk space and compatible hardware. Its separate Python environment and model files are managed by PulseWeave.
+PulseWeave brings AI music generation and DJ mixing into a single desktop application. Generate a new track while another plays, analyze the musical structure of both tracks, and automatically choose compatible transition points for continuous sets. Use a local music model, connect to a hosted generation API, or import your own audio.
 
-### Run from source (development)
+## Features
 
-Install 64-bit Python 3.11 for Windows, then clone this repository or extract the source archive. In the project directory, run these commands in PowerShell:
+| | Capability |
+| --- | --- |
+| **Dual-deck workstation** | Independently generate, import, cue, loop and play music on Deck A and Deck B. |
+| **AI music generation** | Prompt-based generation with tempo and duration controls using local ACE-Step or compatible APIs. |
+| **Intelligent song analysis** | Estimate BPM, musical key, beat positions, rhythmic patterns and energy from audio. |
+| **Automatic transitions** | Find nearby compatible phrases, synchronize tempo and blend tracks over 4, 8 or 16 bars. |
+| **AI transition clips** | Generate a musical bridge conditioned on the actual outgoing and incoming phrases with an ACE-Step-compatible backend. |
+| **Auto DJ** | Continuously prepare and mix new tracks while keeping an incoming deck available. |
+| **Live mixing controls** | Per-deck EQ, filter, tempo, volume, CUE, SYNC, loop and crossfader controls. |
+| **Headphone monitoring** | Separate MASTER and headphone outputs, per-deck PFL controls, headphone mix and level. |
+| **Local audio storage** | Optional automatic saving of generated tracks and transition clips, with per-session temporary cache. |
+
+## Installation
+
+### Windows installer
+
+The current alpha is **v0.1.0-alpha.2**.
+
+Download [**PulseWeave Setup for Windows x64**](https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.1.0-alpha.2/PulseWeave-Setup-v0.1.0-alpha.2-windows-x64.exe) from GitHub Releases (approximately 135 MiB).
+
+1. Run the installer and follow the setup wizard.
+2. Launch PulseWeave from the Start menu or optional desktop shortcut.
+3. Open **Settings** and select a music generation backend.
+
+The installer includes the desktop application, Python runtime, Qt WebEngine and audio-processing dependencies. No separate Python setup is required.
+
+The alpha installer is unsigned. A [SHA-256 checksum](https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.1.0-alpha.2/PulseWeave-Setup-v0.1.0-alpha.2-windows-x64.exe.sha256) is available for download verification.
+
+## Music generation backends
+
+Choose a backend in Settings. The mixer and music analysis run on your computer in every mode.
+
+| Backend | Setup | Transition support |
+| --- | --- | --- |
+| **Demo** | Available immediately after installation. No model download or API key. | DSP mixing |
+| **Local ACE-Step** | Install and start from the in-app model manager, or connect to an existing local service. | AI bridge and DSP mixing |
+| **Remote ACE-Step API** | Enter a compatible service URL and optional bearer token. | AI bridge and DSP mixing |
+| **Generic music API** | Enter a POST endpoint returning audio bytes or JSON with an `audio_url` field. | DSP mixing |
+
+The managed local backend downloads its own Python environment, CUDA dependencies and model weights. It requires Internet access for first-time setup, a compatible NVIDIA CUDA GPU and approximately 30 GB of free disk space. The local service uses `http://127.0.0.1:8001` by default.
+
+See the [local model guide](LOCAL-MODEL.md) for detailed hardware and configuration information and the [ACE-Step project](https://github.com/ACE-Step/ACE-Step-1.5) for its model and API.
+
+## How PulseWeave works
+
+```mermaid
+flowchart LR
+    G["Local model / API"] --> D["Deck A and Deck B"]
+    F["Imported audio"] --> D
+    D --> A["BPM, key, and pattern analysis"]
+    A --> P["Automatic phrase planning"]
+    P --> B["AI bridge and DSP mixing"]
+    D --> B
+    B --> M["Master output"]
+    D --> H["PFL headphone monitoring"]
+```
+
+### Continuous DJ workflow
+
+1. Enter a music prompt, target BPM and duration in either deck, or import an audio file.
+2. Play the first track while generating or loading music into the other deck.
+3. Enable automatic phrase matching and use Smart Transition, or turn on Auto DJ for continuous playback.
+4. Adjust EQ, tempo, crossfader and headphone monitoring during the set.
+
+### Intelligent phrase matching
+
+PulseWeave compares adjacent musical phrases using beat positions, estimated key compatibility, rhythmic accents, low-frequency energy and the selected mix length. It chooses nearby outgoing and incoming mix points automatically.
+
+With an ACE-Step-compatible backend, the generated transition clip is conditioned on stereo audio from the selected phrases. Both original tracks remain in the mix, with a level-matched AI layer and gradual low-frequency handoff.
+
+Manual CUE override remains available. Right-click a deck's CUE button to set its incoming position; Shift+right-click restores automatic selection.
+
+### Audio storage and routing
+
+Enable automatic saving for generated music or AI transition clips independently. Audio and generation metadata are archived in `saved-sessions`. Installed versions store user data in `%LOCALAPPDATA%\PulseWeave`, while source versions store it in the project directory. Temporary session audio is cleared on normal exit.
+
+Select separate MASTER and HEADPHONES output devices in Settings to use PFL preview, headphone volume and the PFL/MASTER blend.
+
+## Development
+
+### Run from source
+
+Install 64-bit Python 3.11, clone this repository, and run the following commands in PowerShell:
 
 ```powershell
+git clone https://github.com/ZhaishenGForSaken/pulseweave-dj.git
+cd pulseweave-dj
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\Launch.bat --check
 .\Launch.bat
 ```
 
-If the Windows Python launcher `py` is unavailable, use `python -m venv .venv` with Python 3.11 installed. On later runs, double-click `Launch.bat`. The launcher automatically uses the project environment when it exists.
+If the `py` launcher is unavailable, use `python -m venv .venv` with Python 3.11 installed. The launcher automatically uses the project environment when available.
 
-For an initial test without downloading a generation model, open **Settings**, choose **Demo**, then generate and play music on both decks. Demo audio is synthesized locally.
-
-The application binds a private loopback HTTP port (8765 by default) and opens its own desktop window. Imports, audio analysis, demo mode, and playback work locally. A separate generation backend is required for prompt-based AI music.
-
-## Choose a generation backend
-
-- Local ACE-Step: select Local ACE-Step in Settings and use the local model installation/start control. PulseWeave downloads the model service, managed Python environment, dependencies and model weights as needed. If an ACE-Step API service is already running, connect to it at `http://127.0.0.1:8001`. See the [local model guide](LOCAL-MODEL.md) for hardware and configuration.
-- Remote ACE-Step API: select the ACE-Step API backend and enter a compatible service URL and optional bearer token in Settings. The token must be entered again after restarting the desktop application.
-- Generic API: configure a POST endpoint that returns audio bytes or JSON with an `audio_url` field. AI transition generation also requires an ACE-Step-compatible repaint API; ordinary DSP mixing works with generated or imported audio.
-- Demo: generates a simple synthesized beat locally for checking the interface, mixer, and transitions without model weights.
-
-ACE-Step's code and model weights are obtained separately from their upstream project and are subject to their own terms. The Windows installer contains the workstation runtime; users who choose an API or demo backend need no model download.
-
-## DJ workflow
-
-1. Enter a music prompt for either deck, select a target BPM and duration, and generate.
-2. Start the first deck and generate the second in parallel.
-3. Keep automatic phrase matching enabled and use Smart Transition. PulseWeave analyzes the audio and selects the outgoing and incoming mix points automatically. Enable Auto DJ for continuous unattended playback.
-4. Keep the generation machine connected to the audio output device throughout your set.
-
-### Automatic phrase matching
-
-Each generated or imported track is analyzed for tempo (BPM), estimated musical key, beat and bar positions, rhythmic accents, and musical energy. Automatic phrase matching compares candidate sections of both tracks and uses their rhythmic and tonal compatibility, the current play position, and the selected 4/8/16-bar mix length to choose a nearby transition point. The mixer shows the proposed handoff so it can be checked before playback.
-
-The detected tempo, key and musical structure are estimates from the audio signal; confidence and matching quality depend on the material. Disable automatic phrase matching to use CUE points and conventional beat alignment, or right-click a deck's CUE to override the incoming selection for that deck (Shift+right-click restores automatic selection).
-
-AI transitions use tempo-aligned stereo phrases from the selected handoff and incoming cue. The original tracks overlap for the selected mix length. A level-matched AI layer fades in and out across that blend, and the low frequencies are handed over gradually in automatic DJ mix mode.
-
-See the local model setup files for installation and startup of ACE-Step. Prompt-controlled music generation requires an available model server; demo mode is an audio-engine test.
-
-## Local music storage
-
-The backend settings include independent automatic-save options for generated songs and AI transition clips. Each result is archived immediately when its option was enabled at submission, with its audio and generation metadata in `saved-sessions`. The installed app stores its user data under `%LOCALAPPDATA%\PulseWeave`; the source version stores it in the project directory. Temporary session audio is cleaned up on normal exit. Imported originals and the model server's separately managed temporary files are unaffected.
-
-## Audio routing
-
-Choose the MASTER and HEADPHONES output devices in Settings. Refresh the output list and test each device before a DJ set. Separate devices enable pre-fader listening (PFL A/B), headphone volume and the PFL/MASTER headphone blend. Selecting the same physical output for both disables independent headphone monitoring to avoid duplicate audio.
-
-## Verification
-
-With the project environment installed, run the local analysis and cache tests:
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest test_music_analysis test_session_cache test_local_backend
-.\Launch.bat --smoke-test
-```
-
-With Node.js available, also run `node test_transition_planner.js` to test automatic phrase matching. The desktop smoke test uses demo audio by default and exercises playback, analysis, and transitions. To test real model generation and AI bridging, start an ACE-Step API server and follow [LOCAL-MODEL.md](LOCAL-MODEL.md).
-
-## Build the Windows installer
-
-From a Windows x64 development machine with Python 3.11, run:
+### Build the Windows installer
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\packaging\Build-Desktop.ps1
 powershell -ExecutionPolicy Bypass -File .\packaging\Build-Installer.ps1 -BootstrapCompiler
 ```
 
-The first script creates a separate build environment and the self-contained `dist\PulseWeave` desktop folder. The second compiles the per-user Windows installer. The model weights are acquired separately by the local model manager.
+The build scripts create the self-contained desktop bundle and compile the installer into `dist/`. Optional model weights are downloaded separately.
 
-To test the frozen executable using only the Windows system PATH and isolated user data, run:
+### Technology stack
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\packaging\Test-Desktop.ps1 -CheckCache -CheckLocalBackend
-```
+- **Desktop** PySide6 and Qt WebEngine
+- **Audio engine** Web Audio API
+- **Backend** Python and FastAPI
+- **Audio analysis** NumPy and SciPy
+- **Music generation** ACE-Step and compatible HTTP APIs
+- **Windows distribution** PyInstaller and Inno Setup
 
-## Alpha limitations
+## Alpha status
 
-- Tempo, beat and bar positions, key, and transition compatibility are estimated from the audio. Results depend on the track, and manual CUE and tempo controls remain available.
-- The local model was tested on Windows with an NVIDIA RTX 4080 (16 GB). Generation quality, download size, and performance depend on model version and hardware.
-- Audio routing depends on the available Windows output devices. Test the main and headphone outputs, as well as mix quality and uninterrupted playback, before a public performance. Extended live-set stability is still being evaluated.
-- Prompt-based music and AI repainting require compatible generation backends. Demo mode and imported tracks can be used to exercise the mixer without a model.
+PulseWeave is under active development. Audio analysis is optimized for steady-tempo, 4/4 music, and the detected BPM, key and phrase compatibility are estimates. Tempo adjustments currently affect pitch. Audio-device behavior and the quality and stability of long live sets depend on the hardware and music material.
 
-Chinese usage guide: [使用说明.md](使用说明.md).
+## Contributing
 
-[ACE-Step upstream project and HTTP API](https://github.com/ACE-Step/ACE-Step-1.5)
+Bug reports, feature suggestions and contributions are welcome through [GitHub Issues](https://github.com/ZhaishenGForSaken/pulseweave-dj/issues) and [pull requests](https://github.com/ZhaishenGForSaken/pulseweave-dj/pulls).
+
+<p align="center">
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/releases">Download PulseWeave</a>
+  &nbsp;·&nbsp;
+  <a href="使用说明.md">中文文档</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/issues">Report an issue</a>
+</p>
