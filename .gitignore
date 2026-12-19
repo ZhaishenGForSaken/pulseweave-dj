@@ -15,6 +15,7 @@ dist/
 
 # Local model checkout, weights, caches, and session recordings
 local-model/
+managed-model/
 checkpoints/
 models/
 *.safetensors

@@ -1,12 +1,18 @@
 # ACE-Step 1.5 本地音乐服务
 
-适用于 PulseWeave **v0.1.0-alpha.1**。
+适用于 PulseWeave **v0.1.0-alpha.2**。
 
 本地后端通过同一台电脑上的 HTTP 服务运行，PulseWeave 桌面程序仍可独立显示和播放音频。默认服务地址为 http://127.0.0.1:8001。ACE-Step 代码和模型权重由其上游项目提供及授权，PulseWeave 源码发布包只包含工作站、安装脚本和测试。
 
 ## Windows 安装
 
-请先按 [README.md](README.md) 的 Windows 安装步骤创建 PulseWeave 的项目虚拟环境。本地模型还需要 Git、uv、支持 CUDA 的 NVIDIA GPU 及相应驱动，并建议准备至少 20 GB 的可用磁盘空间和稳定的互联网。以下配置已在 RTX 4080（16 GB）实机验证。
+Windows 安装版的 PulseWeave 自带桌面运行环境。打开设置，选择本地 ACE-Step，再点击本地模型安装/启动功能，程序会下载所需的服务代码、uv、独立 Python 环境、依赖和模型权重。首次安装需要稳定网络、支持 CUDA 的 NVIDIA GPU 及其驱动，并建议准备至少 30 GB 的可用磁盘空间。API 模式无需这些本地模型文件。
+
+安装版的模型文件位于 `%LOCALAPPDATA%\PulseWeave\managed-model` 下。安装或启动过程中，可在设置中查看进度。若检测到现有的 ACE-Step 服务，工作站可以直接使用。
+
+### 从源码手动管理模型（开发者）
+
+按 [README.md](README.md) 的源码运行步骤创建项目环境。若希望自行管理模型，可另外安装 Git 和 uv，使用下方脚本。以下本地模型配置已在 RTX 4080（16 GB）实机验证。
 
 1. 双击 `Setup-Local-Model.bat`，获取 ACE-Step 官方代码并在 `local-model` 目录创建独立的 uv 依赖环境。
 2. 双击 `Start-Local-Model.bat`。首次启动会自动下载模型权重，完成后保持服务窗口运行。

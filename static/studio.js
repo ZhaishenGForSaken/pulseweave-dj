@@ -6,6 +6,7 @@ const audioRouting=new AudioRouting();
 let context, master, analyser, active=null, auto=false, transition=null, pendingTransition=null, bridge=null, bridgeJob=null, bridgeSource=null, bridgeGain=null, bridgeLow=null, toastTimer;
 let config={mode:"local",url:"http://127.0.0.1:8001",token:"",model:"",save_tracks:false,save_transitions:false};
 let cacheRefreshId=0,cacheWriteFailed=false;
+let localBackendStatus=null,localBackendRequest=0,localBackendAction=false;
 try {Object.assign(config,JSON.parse(localStorage.getItem("pulse-backend")||"{}"));}catch{}
 
 function createDeck(id){
@@ -679,20 +680,74 @@ function showSettings(){
 function settingsHelp(){
  const mode=$("backend-mode").value,demo=mode==="demo";
  for(const id of ["url-label","token-label","model-label"])$(id).classList.toggle("hidden",demo||(id==="model-label"&&mode==="generic"));
+ $("local-backend-panel").classList.toggle("hidden",mode!=="local");
  $("backend-help").textContent={
-  local:"运行本机 ACE-Step API 服务，默认地址 http://127.0.0.1:8001。音乐请求由本地模型处理。",
+  local:"可以自动安装并启动本机 ACE-Step，也可以连接已运行的模型服务。音乐请求由本机处理。",
   ace:"输入远程 ACE-Step 兼容服务的基础地址及 API Key。",
   generic:"输入完整生成端点地址。POST JSON 请求，直接返回音频或 JSON audio_url。",
   demo:"实时程序合成器，适用于试听播放、混音和自动转场流程。"
  }[mode];
+ if(mode==="local")refreshLocalBackend();
 }
+function renderLocalBackend(result){
+ localBackendStatus=result;
+ const status=$("local-backend-status"),start=$("start-local-backend"),stop=$("stop-local-backend");
+ status.textContent=result.message||"本地模型未运行";
+ status.dataset.state=result.state||"stopped";
+ status.classList.toggle("error",result.state==="error");
+ $("local-backend-logs").textContent=(result.logs||[]).join("\n");
+ start.textContent=result.external?"使用独立服务":result.ready?"使用本机服务":result.installed?"启动本地模型":"安装并启动";
+ start.disabled=localBackendAction||!!result.busy;
+ stop.textContent=result.busy&&result.state!=="stopping"?"取消 / 停止":"停止";
+ stop.disabled=localBackendAction||!!result.external||result.state==="stopping"||(!result.busy&&!result.ready);
+}
+async function refreshLocalBackend(){
+ if(localBackendAction||$("backend-mode").value!=="local")return;
+ const request=++localBackendRequest;
+ try{
+  const response=await fetch("/local-backend/status");
+  const result=await response.json();
+  if(!response.ok)throw Error(result.detail||"本地模型管理不可用");
+  if(request===localBackendRequest)renderLocalBackend(result);
+ }catch(err){
+  if(request===localBackendRequest)renderLocalBackend({state:"error",message:err.message});
+ }
+}
+async function requestLocalBackend(action){
+ if(localBackendAction)return;
+ if(action==="start"){
+  $("backend-url").value=localBackendStatus?.url||"http://127.0.0.1:8001";
+  if(localBackendStatus?.ready||localBackendStatus?.external){
+   notify("已选择本机模型服务，请保存设置");
+   return;
+  }
+ }
+ localBackendAction=true;localBackendRequest++;
+ $("start-local-backend").disabled=true;$("stop-local-backend").disabled=true;
+ try{
+  const response=await fetch("/local-backend/"+action,{method:"POST",headers:{"X-PulseWeave-Action":"local-backend"}});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.detail||"本地模型操作失败");
+  localBackendStatus=result;
+ }catch(err){localBackendStatus={state:"error",message:err.message};}
+ finally{localBackendAction=false;renderLocalBackend(localBackendStatus);}
+}
+$("start-local-backend").onclick=()=>requestLocalBackend("start");
+$("stop-local-backend").onclick=()=>requestLocalBackend("stop");
+setInterval(()=>{if($("settings").open&&$("backend-mode").value==="local")refreshLocalBackend();},2000);
 function draftConfig(){
  const data={};for(const k of ["mode","url","token","model"])data[k]=$("backend-"+k).value.trim();
  data.save_tracks=$("save-tracks").checked;data.save_transitions=$("save-transitions").checked;
  if(data.mode!=="demo"){let url;try{url=new URL(data.url);}catch{throw Error("请输入完整的 HTTP/HTTPS 服务地址");}if(!["http:","https:"].includes(url.protocol))throw Error("仅支持 HTTP/HTTPS 服务地址");}
  return data;
 }
-function updateBackend(){const labels={local:"本地 ACE-Step",ace:"远程 ACE-Step",generic:"通用 API",demo:"演示合成器"};$("engine-status").innerHTML='<i class="dot"></i>'+labels[config.mode];}
+function updateBackend(){
+ const labels={local:"本地 ACE-Step",ace:"远程 ACE-Step",generic:"通用 API",demo:"演示合成器"};
+ let configured=false;try{configured=!!localStorage.getItem("pulse-backend");}catch{}
+ $("engine-status").innerHTML='<i class="dot"></i>'+(configured?labels[config.mode]:"请选择生成方式");
+ $("settings-btn").textContent=configured?"⚙ 设置":"⚙ 选择模型 / API";
+ $("settings-btn").classList.toggle("first-run",!configured);
+}
 $("backend-mode").onchange=settingsHelp;
 $("settings-btn").onclick=showSettings;$("close-settings").onclick=()=>$("settings").close();
 $("save-settings").onclick=()=>{

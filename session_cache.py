@@ -44,7 +44,7 @@ def _filename_label(value):
 
 
 def _atomic_write(path, content):
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    temporary = path.with_name(f".{uuid.uuid4().hex}.tmp")
     try:
         with temporary.open("xb") as stream:
             stream.write(content)

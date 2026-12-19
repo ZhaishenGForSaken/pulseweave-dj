@@ -5,8 +5,10 @@ import json
 import math
 import os
 import socket
+import sys
 import threading
 import time
+import traceback
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -23,7 +25,15 @@ from scipy.signal import resample_poly
 from starlette.concurrency import run_in_threadpool
 from session_cache import SessionCache
 
-ROOT = Path(__file__).parent
+FROZEN = bool(getattr(sys, "frozen", False))
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+DATA_ROOT = Path(os.environ.get("PULSE_DATA_ROOT") or (
+    Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "PulseWeave"
+    if FROZEN else ROOT
+)).resolve()
+SAVED_ROOT = DATA_ROOT / "saved-sessions"
+VERSION = "0.1.0-alpha.2"
+SMOKE_STATUS = None
 LOCAL_ENDPOINT = "http://127.0.0.1:8001"
 GENERATION_TIMEOUT = 1200
 MAX_AUDIO_BYTES = 256 * 1024 * 1024
@@ -217,8 +227,39 @@ def cache_summary():
     cache = getattr(app.state, "session_cache", None)
     if cache is None:
         return {"tracks": 0, "transitions": 0, "count": 0, "pending": 0,
-                "saved_count": 0, "saved_path": str(ROOT / "saved-sessions")}
+                "saved_count": 0, "saved_path": str(SAVED_ROOT)}
     return cache.summary()
+
+
+def local_backend_manager():
+    manager = getattr(app.state, "local_backend", None)
+    if manager is None:
+        raise HTTPException(503, "The desktop local-model manager is unavailable.")
+    return manager
+
+
+@app.get("/local-backend/status")
+def local_backend_status():
+    return local_backend_manager().status()
+
+
+def require_local_backend_action(request: Request):
+    # A custom header keeps cross-origin browser pages from initiating a large
+    # local installation through a simple form submission.
+    if request.headers.get("X-PulseWeave-Action") != "local-backend":
+        raise HTTPException(403, "Start or stop the local model from PulseWeave settings.")
+
+
+@app.post("/local-backend/start")
+def local_backend_start(request: Request):
+    require_local_backend_action(request)
+    return local_backend_manager().start()
+
+
+@app.post("/local-backend/stop")
+def local_backend_stop(request: Request):
+    require_local_backend_action(request)
+    return local_backend_manager().stop()
 
 
 @app.post("/analyze")
@@ -442,11 +483,15 @@ def launch(smoke_test=False):
     if smoke_test:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     smoke_cache = smoke_test and os.environ.get("PULSE_SMOKE_CACHE") == "1"
-    saved_root = ROOT / "saved-sessions"
+    DATA_ROOT.mkdir(parents=True, exist_ok=True)
+    saved_root = SAVED_ROOT
     if smoke_cache and os.environ.get("PULSE_SMOKE_SAVE_ROOT"):
         saved_root = Path(os.environ["PULSE_SMOKE_SAVE_ROOT"])
-    cache = SessionCache(root=ROOT / ".session-cache", saved_root=saved_root)
+    cache = SessionCache(root=DATA_ROOT / ".session-cache", saved_root=saved_root)
     app.state.session_cache = cache
+    from local_backend import LocalBackendManager
+    manager = LocalBackendManager(DATA_ROOT)
+    app.state.local_backend = manager
     from PySide6.QtCore import QTimer, QUrl
     from PySide6.QtWidgets import QApplication, QMessageBox
     from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -470,11 +515,17 @@ def launch(smoke_test=False):
         raise RuntimeError("Could not start the local DJ application server.")
 
     qt = QApplication([])
+    if FROZEN:
+        qt.setApplicationName("PulseWeave")
+        qt.setApplicationVersion(VERSION)
     view = QWebEngineView()
     if smoke_test:
         profile = QWebEngineProfile(view)
     else:
         profile = QWebEngineProfile("PULSE", view)
+        if FROZEN or os.environ.get("PULSE_DATA_ROOT"):
+            profile.setPersistentStoragePath(str(DATA_ROOT / "browser-profile"))
+            profile.setCachePath(str(DATA_ROOT / "browser-cache"))
     page = QWebEnginePage(profile, view)
     view.setPage(page)
     def answer_audio_permission(origin, feature):
@@ -506,6 +557,7 @@ def launch(smoke_test=False):
         view.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
         smoke_mode = os.environ.get("PULSE_SMOKE_MODE", "demo")
         smoke_routing = os.environ.get("PULSE_SMOKE_ROUTING") == "1"
+        smoke_model_manager = os.environ.get("PULSE_SMOKE_MODEL_MANAGER") == "1"
         def finish_load(ok):
             if not ok:
                 qt.exit(1)
@@ -556,7 +608,8 @@ def launch(smoke_test=False):
                 return
             page.runJavaScript("window.pulseSmokeMode = " + json.dumps(smoke_mode) + ";" +
                                "window.pulseSmokeCache = " + json.dumps(smoke_cache) + ";" +
-                               "window.pulseSmokeRouting = " + json.dumps(smoke_routing) + ";" + """
+                               "window.pulseSmokeRouting = " + json.dumps(smoke_routing) + ";" +
+                               "window.pulseSmokeModelManager = " + json.dumps(smoke_model_manager) + ";" + """
                 document.body.dataset.smoke = "pending";
                 (async () => {
                     try {
@@ -568,6 +621,22 @@ def launch(smoke_test=False):
                         const realModel = config.mode === "local";
                         const testCache = window.pulseSmokeCache;
                         const testRouting = window.pulseSmokeRouting;
+                        if (window.pulseSmokeModelManager) {
+                            const blocked = await fetch("/local-backend/start", {method: "POST"});
+                            if (blocked.status !== 403) throw Error("Local installer did not require an explicit action");
+                            const model = await fetch("/local-backend/status").then(r => r.json());
+                            if (typeof model.state !== "string" || !Array.isArray(model.logs)) {
+                                throw Error("Local backend status unavailable");
+                            }
+                            if (model.external) {
+                                const header = {"X-PulseWeave-Action": "local-backend"};
+                                await fetch("/local-backend/start", {method: "POST", headers: header});
+                                await new Promise(resolve => setTimeout(resolve, 1000));
+                                await fetch("/local-backend/stop", {method: "POST", headers: header});
+                                const after = await fetch("/local-backend/status").then(r => r.json());
+                                if (!after.external) throw Error("Externally managed local model was not preserved");
+                            }
+                        }
                         const setSaveOptions = (tracks, transitions) => {
                             if (!testCache) return;
                             showSettings();
@@ -789,11 +858,13 @@ def launch(smoke_test=False):
             )
 
         def finish_script(status):
+            global SMOKE_STATUS
             status = json.loads(status) if status else {}
             if status.get("result") in (None, "pending"):
                 QTimer.singleShot(150, poll_smoke)
                 return
             print("Desktop smoke:", status)
+            SMOKE_STATUS = status
             screenshot = os.environ.get("PULSE_SMOKE_SCREENSHOT")
             if screenshot and not view.grab().save(screenshot):
                 print("Could not save requested screenshot.")
@@ -805,6 +876,7 @@ def launch(smoke_test=False):
     view.show()
     exit_code = qt.exec()
     server.should_exit = True
+    manager.close()
     if smoke_cache:
         print("Cache before closing:", cache.summary(), flush=True)
     try:
@@ -815,6 +887,45 @@ def launch(smoke_test=False):
     return exit_code
 
 
+def main():
+    import multiprocessing
+
+    multiprocessing.freeze_support()
+    smoke_test = "--smoke-test" in sys.argv
+    error = None
+    if FROZEN and (sys.stdout is None or sys.stderr is None):
+        DATA_ROOT.mkdir(parents=True, exist_ok=True)
+        stream = (DATA_ROOT / "desktop.log").open("a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = stream
+        if sys.stderr is None:
+            sys.stderr = stream
+    try:
+        exit_code = launch(smoke_test)
+    except Exception as exc:
+        error = str(exc)
+        traceback.print_exc()
+        exit_code = 1
+        manager = getattr(app.state, "local_backend", None)
+        if manager is not None:
+            manager.close()
+        if FROZEN and not smoke_test:
+            from PySide6.QtWidgets import QApplication, QMessageBox
+            qt = QApplication.instance() or QApplication([])
+            QMessageBox.critical(
+                None, "PulseWeave",
+                f"PulseWeave could not start.\n{error}\n\nLog: {DATA_ROOT / 'desktop.log'}",
+            )
+    if smoke_test and os.environ.get("PULSE_SMOKE_RESULT"):
+        result = Path(os.environ["PULSE_SMOKE_RESULT"])
+        result.parent.mkdir(parents=True, exist_ok=True)
+        status = dict(SMOKE_STATUS or {})
+        if not status:
+            status["result"] = error or "Smoke test did not complete"
+        status["exit_code"] = exit_code
+        result.write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
+    return exit_code
+
+
 if __name__ == "__main__":
-    import sys
-    sys.exit(launch("--smoke-test" in sys.argv))
+    sys.exit(main())

@@ -24,6 +24,15 @@ dialog#settings{width:min(735px,calc(100vw - 40px));max-height:calc(100vh - 40px
 .settings-column{min-width:0;display:grid;gap:10px}
 .settings-section-title{margin:0;font-size:12px;font-weight:700;color:var(--text);letter-spacing:.05em}
 .settings-column .settings-help{margin:0}
+.local-backend-panel{display:grid;gap:7px;padding:9px;border:1px solid var(--line);border-radius:6px;background:#12161b}
+.local-backend-actions{display:grid;grid-template-columns:2fr 1fr;gap:6px}
+.local-backend-actions button{font-size:11px;padding:7px}
+.local-backend-status{font-size:12px;color:var(--a);line-height:1.4;overflow-wrap:anywhere}
+.local-backend-status.error{color:#ffbd70}
+.local-backend-status[data-state="loading"],.local-backend-status[data-state="installing"],.local-backend-status[data-state="downloading"]{color:var(--amber)}
+.local-backend-panel details{font-size:11px;color:var(--muted)}
+.local-backend-logs{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:110px;overflow:auto;padding:6px;background:#101319;border-radius:4px;font:10px Consolas,monospace}
+#settings-btn.first-run{border-color:var(--a);color:var(--a)}
 .audio-settings{border-left:1px solid var(--line);padding-left:22px}
 .device-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px}
 .device-heading button,.device-select-row button{font-size:11px;padding:6px 8px;white-space:nowrap}
@@ -58,6 +67,13 @@ dialog#settings{width:min(735px,calc(100vw - 40px));max-height:calc(100vh - 40px
 <div class="dialog-head"><h2>工作站设置</h2><button id="close-settings" aria-label="关闭设置">✕</button></div>
 <div class="settings-fields settings-layout">
 <section class="settings-column"><h3 class="settings-section-title">音乐生成</h3><label>生成引擎<select id="backend-mode"><option value="local">本地模型 · ACE-Step 1.5</option><option value="ace">远程 ACE-Step API</option><option value="generic">通用音乐生成 API</option><option value="demo">演示模式 · 合成器</option></select></label><label id="url-label">服务地址<input type="text" id="backend-url" placeholder="http://127.0.0.1:8001"></label><label id="token-label">API Key（可选）<input type="password" id="backend-token" placeholder="Bearer token"></label><label id="model-label">模型（可选）<input type="text" id="backend-model" placeholder="使用服务端默认模型"></label><p class="settings-help" id="backend-help"></p>
+<div id="local-backend-panel" class="local-backend-panel">
+<h3 class="settings-section-title">本地模型管理</h3>
+<div class="local-backend-status" id="local-backend-status" role="status" aria-live="polite">正在检查本机模型服务…</div>
+<div class="local-backend-actions"><button id="start-local-backend" type="button">安装并启动</button><button id="stop-local-backend" type="button" disabled>停止</button></div>
+<p class="settings-help">自动安装适用于 Windows x64、NVIDIA CUDA 显卡；首次需要联网下载独立运行环境及模型权重，建议预留 30 GB 空间。已有独立 ACE-Step 服务可直接连接。</p>
+<details><summary>进度日志</summary><pre class="local-backend-logs" id="local-backend-logs"></pre></details>
+</div>
 <div class="storage-settings"><h3>本地保存</h3><label class="storage-option"><input type="checkbox" id="save-tracks">自动保存生成的音乐</label><label class="storage-option"><input type="checkbox" id="save-transitions">自动保存 AI 转场片段</label><p class="settings-help">开启后，新的音频生成完成时自动保存至 saved-sessions 文件夹。未开启的项目仅在本次运行中缓存，正常退出时清理。</p></div></section>
 <section class="settings-column audio-settings">
 <div class="device-heading"><h3 class="settings-section-title">音频输出设备</h3><button id="refresh-audio-devices" type="button">刷新设备</button></div>
