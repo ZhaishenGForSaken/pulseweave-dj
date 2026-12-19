@@ -1,0 +1,54 @@
+# Python environments and generated build/test files
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local model checkout, weights, caches, and session recordings
+local-model/
+checkpoints/
+models/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.bin
+.cache/
+.session-cache/
+saved-sessions/
+outputs/
+tmp/
+
+# Generated or imported local audio and logs
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.aiff
+*.log
+*.log.*
+
+# Credentials and workstation-specific files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+Thumbs.db
+.DS_Store
