@@ -16,20 +16,40 @@ function createDeck(id){
  <div class="wave"><canvas id="wave-${id}"></canvas><small>点击定位播放</small></div><div class="time"><strong id="current-${id}">00:00</strong><span id="duration-${id}">00:00</span></div>
  <div class="deck-controls"><div class="platter"><div class="disc" id="disc-${id}"></div><span class="disc-label">${id.toUpperCase()}</span></div><div class="transport"><button class="play" id="play-${id}">▶ PLAY</button><button id="cue-${id}" title="返回 CUE 点；右键设置 CUE">CUE</button><button id="sync-${id}">SYNC</button><button id="loop-${id}">LOOP 8</button><button id="stop-${id}">■ STOP</button></div></div>
  <div class="tempo-control"><label>TEMPO</label><input type="range" id="tempo-${id}" min="-24" max="24" step=".1" value="0"><output id="tempo-val-${id}">0.0%</output></div>
+ <div class="timing-controls"><button id="keylock-${id}" class="active" aria-pressed="true" title="Key Lock 保持原曲音高">KEY LOCK</button><button id="quantize-${id}" class="active" aria-pressed="true" title="将定位、CUE 和循环吸附到节拍网格">QUANTIZE</button><button id="grid-minus-${id}" title="节拍网格提前 10 毫秒（Shift：50 毫秒）">GRID−</button><button id="grid-plus-${id}" title="节拍网格延后 10 毫秒（Shift：50 毫秒）">GRID+</button><small id="tempo-state-${id}" aria-live="polite">保调就绪</small></div>
  <div class="deck-section"><div class="section-title">AI GENERATE <small>独立生成 · 后台执行</small></div><textarea class="prompt" id="prompt-${id}" placeholder="描述音乐曲风、氛围、节奏…">${prompts[id]}</textarea>
  <div class="formrow"><div><label>音乐风格</label><select id="genre-${id}"><option>自定义</option><option>Melodic Techno</option><option>Progressive House</option><option>Tech House</option><option>Drum & Bass</option><option>Afro House</option><option>Trance</option></select></div><div><label>BPM</label><input type="number" id="target-${id}" min="30" max="300" value="${id==="a"?128:132}"></div><div><label>时长</label><select id="length-${id}"><option value="30">30 秒</option><option selected value="60">60 秒</option><option value="120">2 分钟</option><option value="180">3 分钟</option><option value="240">4 分钟</option></select></div></div>
  <details class="details"><summary>人声 / 歌词（可选）</summary><textarea id="lyrics-${id}" placeholder="留空生成纯音乐"></textarea></details><div class="generate-row"><button class="generate" id="generate-${id}">✧ 生成音乐</button><button id="import-${id}">＋ 导入音频</button></div><input class="hidden" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" id="file-${id}"><div class="deck-status" id="status-${id}">输入 Prompt 或导入音频开始。</div></div>`;
- const d=decks[id]={id,buffer:null,source:null,playing:false,offset:0,started:0,rate:1,bpm:0,beatOffset:0,cue:0,manualCue:false,loop:false,autoLoop:false,generating:false,serial:0,status:"EMPTY",trackName:"",peaks:[],analysis:null,key:null,analysisPending:false,analysisPromise:null};
+ const d=decks[id]={id,buffer:null,source:null,playing:false,offset:0,started:0,rate:1,bpm:0,beatOffset:0,cue:0,manualCue:false,loop:false,autoLoop:false,generating:false,serial:0,status:"EMPTY",trackName:"",peaks:[],analysis:null,key:null,analysisPending:false,analysisPromise:null,keyLock:true,quantize:true,gridShift:0,tempoCache:new Map(),tempoRevision:0};
+ try{const saved=JSON.parse(localStorage.getItem("pulse-timing-options")||"{}")[id];if(saved){d.keyLock=saved.keyLock!==false;d.quantize=saved.quantize!==false;}}catch{}
  $("play-"+id).onclick=()=>d.playing?pause(d):startManual(d);
  $("stop-"+id).onclick=()=>stop(d);
  $("cue-"+id).onclick=()=>{pause(d);d.offset=d.cue;};
  $("cue-"+id).oncontextmenu=e=>{
   e.preventDefault();if(!d.buffer)return;if(pendingTransition)cancelTransition();
-  d.manualCue=!e.shiftKey;d.cue=d.manualCue?position(d):Math.min(d.beatOffset,d.buffer.duration-.01);
+  d.manualCue=!e.shiftKey;d.cue=d.manualCue?snapDeckBeat(d,position(d)):Math.max(0,Math.min(d.beatOffset,d.buffer.duration-.01));
   invalidateBridge();notify("Deck "+id.toUpperCase()+(d.manualCue?" CUE 已设置":" 已恢复自动选点"));
  };
  $("sync-"+id).onclick=()=>syncDeck(d,other(d));
- $("tempo-"+id).oninput=e=>{if(d.buffer){if(transition||pendingTransition)cancelTransition();setRate(d,1+Number(e.target.value)/100);}else e.target.value=0;};
+ $("tempo-"+id).oninput=e=>{
+  if(!d.buffer){e.target.value=0;return;}
+  if(transition||pendingTransition)cancelTransition();
+  const target=1+Number(e.target.value)/100;
+  // Supersede any earlier Worker result even before the debounce expires.
+  ++d.tempoRevision;d.tempoTarget=target;clearTimeout(d.tempoDebounce);updateTimingStatus(d);
+  d.tempoDebounce=setTimeout(()=>setRate(d,target),100);
+ };
+ $("tempo-"+id).onchange=()=>{if(d.tempoTarget){clearTimeout(d.tempoDebounce);setRate(d,d.tempoTarget);}};
+ $("keylock-"+id).onclick=()=>{
+  if(transition||pendingTransition)cancelTransition();
+  d.keyLock=!d.keyLock;saveTimingOptions();invalidateBridge();
+  if(d.buffer)setRate(d,d.tempoTarget??d.rate);else updateTimingStatus(d);
+ };
+ $("quantize-"+id).onclick=()=>{if(transition||pendingTransition)cancelTransition();d.quantize=!d.quantize;saveTimingOptions();invalidateBridge();updateTimingStatus(d);maybeBridge();};
+ $("grid-minus-"+id).onclick=e=>nudgeGrid(d,e.shiftKey?-.05:-.01);
+ $("grid-plus-"+id).onclick=e=>nudgeGrid(d,e.shiftKey ? .05 : .01);
+ $("tempo-state-"+id).ondblclick=()=>{if(d.buffer&&d.gridShift)nudgeGrid(d,-d.gridShift);};
+ updateTimingStatus(d);
  $("loop-"+id).onclick=()=>toggleLoop(d);
  $("generate-"+id).onclick=()=>generate(d);
  $("import-"+id).onclick=()=>$("file-"+id).click();
@@ -86,6 +106,7 @@ function audioReady(){
   bridgeLow=context.createBiquadFilter();bridgeLow.type="lowshelf";bridgeLow.frequency.value=160;
   bridgeGain=context.createGain();bridgeGain.gain.value=0;bridgeLow.connect(bridgeGain).connect(master);setCrossfade(Number($("crossfade").value));
   audioRouting.attach(context,analyser,decks);
+  mixRecording.attach(context,analyser);
  }
  const resumed=context.state==="suspended"?context.resume():Promise.resolve();
  if(starting)audioRouting.initialized=resumed.then(()=>audioRouting.applyRouting());
@@ -106,22 +127,122 @@ function setCrossfade(v){
   holdParam(d.mixLow.gain);d.mixLow.gain.setTargetAtTime(0,context.currentTime,.025);
  }
 }
+function saveTimingOptions(){
+ try{localStorage.setItem("pulse-timing-options",JSON.stringify(Object.fromEntries(Object.values(decks).map(d=>[d.id,{keyLock:d.keyLock,quantize:d.quantize}]))));}catch{}
+}
+function updateTimingStatus(d){
+ for(const [key,value] of [["keylock",d.keyLock],["quantize",d.quantize]]){
+  const button=$(key+"-"+d.id);if(button){button.classList.toggle("active",value);button.setAttribute("aria-pressed",String(value));}
+ }
+ const status=$("tempo-state-"+d.id);if(!status)return;
+ const current=d.sourceTempo||d.preparedTempo;
+ const pending=d.tempoPending||d.tempoTarget!=null;
+ status.dataset.state=pending?"preparing":current?.fallback?"fallback":d.keyLock?"locked":"disabled";
+ const grid=d.gridShift?` · ${d.gridShift>0?"+":""}${Math.round(d.gridShift*1000)}ms`:"";
+ status.textContent=(pending?"保调准备中…":current?.fallback&&d.keyLock?"保调失败 · 变调播放":d.keyLock?"保调就绪":"变调模式")+grid;
+ status.title=(current?.reason||"保调在后台准备，原曲时间线不变。双击重置节拍网格偏移。")+grid;
+}
+function resetTempo(d){
+ clearTimeout(d.tempoDebounce);d.tempoRevision=(d.tempoRevision||0)+1;
+ for(const entry of d.tempoCache?.values()||[])entry.controller?.abort();
+ d.tempoCache=new Map();d.tempoTarget=null;d.tempoPending=false;d.preparedTempo=null;d.sourceTempo=null;
+ d.gridShift=0;d.baseBeatOffset=d.beatOffset||0;d.analysisGrid=null;
+ updateTimingStatus(d);
+}
+function rebuildBeatGrid(d){
+ const shift=d.gridShift||0,period=beatDuration(d),origin=(d.baseBeatOffset??d.beatOffset)+shift;
+ d.beatOffset=((origin%period)+period)%period;
+ const info=d.analysis;
+ d.analysisGrid=info&&shift?{...info,beatOffset:d.beatOffset,
+  beats:info.beats?.map(t=>t+shift).filter(t=>t>=0&&t<d.buffer.duration),
+  downbeats:info.downbeats?.map(t=>t+shift).filter(t=>t>=0&&t<d.buffer.duration),
+  bars:info.bars?.map(row=>({...row,time:row.time+shift,end:Number.isFinite(row.end)?row.end+shift:row.end})).filter(row=>row.time>=0&&row.time<d.buffer.duration)}:null;
+}
+function snapDeckBeat(d,p,direction="nearest",force=false){
+ const max=Math.max(0,(d.buffer?.duration||0)-.01);
+ return (d.quantize||force)?TempoEngine.snapBeat(p,d.beatOffset,beatDuration(d),max,direction):Math.max(0,Math.min(max,p));
+}
+function nudgeGrid(d,amount){
+ if(!d.buffer)return;if(transition||pendingTransition)cancelTransition();
+ const oldCue=d.cue;d.gridShift=Math.max(-beatDuration(d),Math.min(beatDuration(d),(d.gridShift||0)+amount));rebuildBeatGrid(d);
+ if(!d.manualCue)d.cue=snapDeckBeat(d,d.beatOffset,"nearest",true);
+ else if(d.quantize)d.cue=snapDeckBeat(d,d.cue);
+ if(!d.playing&&Math.abs(d.offset-oldCue)<.06)d.offset=d.cue;
+ invalidateBridge();updateTimingStatus(d);maybeBridge();
+}
+function tempoRepresentation(d,rate=d.rate){
+ const prepared=d.preparedTempo;
+ if(d.keyLock&&prepared?.original===d.buffer&&Math.abs(prepared.rate-rate)<1e-6)return prepared;
+ return TempoEngine.raw(d.buffer,rate,d.keyLock&&!TempoEngine.unity(rate)?"保调尚未准备完成":"");
+}
+async function prepareDeckTempo(d,rate){
+ const buffer=d.buffer;
+ if(!buffer)throw Error("暂无音轨");
+ if(!d.keyLock||TempoEngine.unity(rate))return TempoEngine.raw(buffer,rate);
+ const key=rate.toFixed(6);d.tempoCache=d.tempoCache||new Map();
+ const cached=d.tempoCache.get(key);if(cached?.original===buffer)return cached.promise;
+ for(const [oldKey,entry] of d.tempoCache){if(!entry.result){entry.controller.abort();d.tempoCache.delete(oldKey);}}
+ const controller=new AbortController(),entry={original:buffer,controller,result:null};
+ entry.promise=(async()=>{
+  let result;
+  try{result=await TempoEngine.prepare(context,buffer,rate,controller.signal);}
+  catch(error){if(controller.signal.aborted||d.buffer!==buffer)throw error;result=TempoEngine.raw(buffer,rate,error.message);}
+  if(controller.signal.aborted||d.buffer!==buffer)throw new DOMException("Tempo preparation cancelled","AbortError");
+  entry.result=result;return result;
+ })();
+ d.tempoCache.set(key,entry);
+ while(d.tempoCache.size>2){const old=d.tempoCache.keys().next().value;if(old===key)break;d.tempoCache.get(old).controller.abort();d.tempoCache.delete(old);}
+ try{return await entry.promise;}catch(error){if(d.tempoCache.get(key)===entry)d.tempoCache.delete(key);throw error;}
+}
+function sourceLoop(d){
+ if(!d.source?.loop)return null;
+ const scale=d.sourceTempo?.scale||1;
+ return {start:d.source.loopStart/scale,end:d.source.loopEnd/scale};
+}
+function setSourceLoop(d,source,start,end){
+ const scale=d.sourceTempo?.scale||1;
+ source.loopStart=Math.max(0,start*scale);source.loopEnd=Math.min(source.buffer.duration,end*scale);
+ source.loop=end-start>.3&&source.loopEnd>source.loopStart;
+}
 function position(d){
  if(!d.buffer)return 0;
  let p=d.playing?d.offset+Math.max(0,context.currentTime-d.started)*d.rate:d.offset;
- if(d.playing&&d.source?.loop&&p>=d.source.loopEnd)p=d.source.loopStart+(p-d.source.loopStart)%(d.source.loopEnd-d.source.loopStart);
+ const loop=sourceLoop(d);
+ if(d.playing&&loop&&p>=loop.end)p=loop.start+(p-loop.start)%(loop.end-loop.start);
  return Math.max(0,Math.min(d.buffer.duration,p));
 }
-function disconnect(d){
- if(!d.source)return;d.source.onended=null;try{d.source.stop();}catch{}try{d.source.disconnect();}catch{}d.source=null;
+function stopRetiringSources(d){
+ for(const retired of [...(d.retiringSources||[])]){
+  retired.source.onended=null;try{retired.source.stop();}catch{}retired.clean();
+ }
 }
-function play(d,when=context.currentTime,offset=d.offset){
+function disconnect(d,fade=0,when=context?.currentTime||0){
+ if(!fade&&(!context||when<=context.currentTime+.002))stopRetiringSources(d);
+ if(!d.source)return;
+ const old=d.source,gate=d.sourceGate;old.onended=null;
+ d.source=null;d.sourceGate=null;d.sourceTempo=null;
+ const retiring={source:old,clean:null};
+ const clean=retiring.clean=()=>{d.retiringSources?.delete(retiring);try{old.disconnect();}catch{}try{gate?.disconnect();}catch{}};
+ const retain=()=>{d.retiringSources=d.retiringSources||new Set();d.retiringSources.add(retiring);old.onended=clean;};
+ if(fade>0&&gate){
+  gate.gain.cancelScheduledValues(when);gate.gain.setValueAtTime(gate.gain.value,when);gate.gain.linearRampToValueAtTime(0,when+fade);
+  retain();try{old.stop(when+fade+.005);}catch{clean();}
+ }else if(context&&when>context.currentTime+.002){retain();try{old.stop(when);}catch{clean();}}
+ else{try{old.stop();}catch{}clean();}
+}
+function play(d,when=context.currentTime,offset=d.offset,options={}){
  if(!d.buffer)return;
- disconnect(d);const s=context.createBufferSource();s.buffer=d.buffer;s.playbackRate.value=d.rate;s.connect(d.low);
- d.source=s;d.offset=Math.max(0,Math.min(offset,d.buffer.duration-.001));d.started=when;d.playing=true;
- if(d.loop||d.autoLoop)applyLoop(d,s,d.offset);
- s.onended=()=>{if(d.source===s){d.source=null;d.playing=false;d.offset=d.buffer.duration;setStatus(d,"ENDED","音轨结束");if(active===d.id&&!transition)active=null;}};
- s.start(when,d.offset);setStatus(d,"PLAYING","正在播放");
+ if(typeof musicLibrary!=="undefined")musicLibrary.stopMasterPreview?.();
+ const representation=options.representation||tempoRepresentation(d),fade=options.fade||0;
+ disconnect(d,fade,when);
+ const s=context.createBufferSource(),gate=context.createGain();
+ s.buffer=representation.buffer;s.playbackRate.value=representation.nativeRate;s.connect(gate).connect(d.low);
+ if(fade){gate.gain.setValueAtTime(0,when);gate.gain.linearRampToValueAtTime(1,when+fade);}else gate.gain.value=1;
+ d.source=s;d.sourceGate=gate;d.sourceTempo=representation;d.offset=Math.max(0,Math.min(offset,d.buffer.duration-.001));d.started=when;d.playing=true;
+ if(options.loopRegion)setSourceLoop(d,s,options.loopRegion.start,options.loopRegion.end);
+ else if(d.loop||d.autoLoop)applyLoop(d,s,d.offset);
+ s.onended=()=>{if(d.source===s){d.source=null;d.sourceGate=null;d.sourceTempo=null;stopRetiringSources(d);try{s.disconnect();gate.disconnect();}catch{}d.playing=false;d.offset=d.buffer.duration;setStatus(d,"ENDED","音轨结束");updateTimingStatus(d);if(active===d.id&&!transition)active=null;}};
+ s.start(when,Math.min(s.buffer.duration-.0001,d.offset*representation.scale));setStatus(d,"PLAYING","正在播放");updateTimingStatus(d);
 }
 async function startManual(d){
  if(!d.buffer){notify("请先生成或导入音乐",true);return;}
@@ -131,25 +252,53 @@ async function startManual(d){
 }
 function pause(d){
  if(transition||pendingTransition)cancelTransition();
- if(!d.playing)return;d.offset=position(d);disconnect(d);d.playing=false;d.autoLoop=false;setStatus(d,"PAUSED","已暂停");if(active===d.id&&!other(d).playing)active=null;
+ if(!d.playing){stopRetiringSources(d);return;}d.offset=position(d);disconnect(d);d.playing=false;d.autoLoop=false;setStatus(d,"PAUSED","已暂停");if(active===d.id&&!other(d).playing)active=null;
 }
 function stop(d,quiet=false){
  if((transition||pendingTransition)&&!quiet)cancelTransition();
- if(d.playing){disconnect(d);d.playing=false;}d.offset=d.cue;d.autoLoop=false;
+ if(d.playing||d.source||d.retiringSources?.size)disconnect(d);d.playing=false;d.offset=d.cue;d.autoLoop=false;
  if(d.buffer)setStatus(d,"READY",quiet?"等待播放":"已停止");if(active===d.id&&!transition)active=null;
 }
-function seek(d,p){if(transition||pendingTransition)cancelTransition();p=Math.max(0,Math.min(p,d.buffer.duration-.01));d.playing?play(d,context.currentTime,p):d.offset=p;}
-function setRate(d,rate){
- if(!Number.isFinite(rate))return;
- rate=Math.max(.6,Math.min(1.6,rate));const p=position(d);d.rate=rate;
- if(d.playing&&d.source){d.offset=p;d.started=context.currentTime;d.source.playbackRate.setValueAtTime(rate,context.currentTime);}
+function seek(d,p){if(transition||pendingTransition)cancelTransition();p=snapDeckBeat(d,p);d.playing?play(d,context.currentTime,p,{fade:.025}):d.offset=p;}
+function applyPreparedTempo(d,rate,representation){
+ const p=position(d),loop=sourceLoop(d),old=d.sourceTempo;
+ const changed=Math.abs(rate-d.rate)>1e-6||old&&old.buffer!==representation.buffer||old&&old.nativeRate!==representation.nativeRate;
+ d.rate=rate;d.preparedTempo=representation;d.tempoTarget=null;d.tempoPending=false;
+ if(d.playing&&d.source&&changed)play(d,context.currentTime,p,{representation,loopRegion:loop,fade:.035});
+ else updateTimingStatus(d);
 }
-function syncDeck(d,target){if(!d.buffer||!target.buffer){notify("两侧都需加载音乐",true);return;}if(transition||pendingTransition)cancelTransition();setRate(d,target.bpm*target.rate/d.bpm);notify("Deck "+d.id.toUpperCase()+" BPM 已同步");}
+async function setRate(d,rate){
+ if(!Number.isFinite(rate)||!d.buffer)return false;
+ rate=Math.max(.6,Math.min(1.6,rate));clearTimeout(d.tempoDebounce);
+ const revision=++d.tempoRevision,buffer=d.buffer,keyLock=d.keyLock;
+ d.tempoTarget=rate;d.tempoPending=true;updateTimingStatus(d);
+ let representation;
+ try{representation=await prepareDeckTempo(d,rate);}catch(error){
+  if(revision!==d.tempoRevision||d.buffer!==buffer)return false;
+  representation=TempoEngine.raw(buffer,rate,error.message);
+ }
+ if(revision!==d.tempoRevision||d.buffer!==buffer||d.keyLock!==keyLock)return false;
+ applyPreparedTempo(d,rate,representation);invalidateBridge();maybeBridge();
+ return true;
+}
+async function syncDeck(d,target){
+ if(!d.buffer||!target.buffer){notify("两侧都需加载音乐",true);return;}
+ if(transition||pendingTransition)cancelTransition();
+ if(!await setRate(d,TransitionPlanner.tempoRate(target,d,"beat")))return;
+ if(d.playing&&target.playing&&d.quantize){
+  const p=position(d),loop=sourceLoop(d);
+  let aligned=TempoEngine.alignBeat(p,d.beatOffset,beatDuration(d),position(target),target.beatOffset,beatDuration(target));
+  if(loop&&aligned<loop.start)aligned+=beatDuration(d);
+  if(loop&&aligned>=loop.end)aligned-=beatDuration(d);
+  if(aligned>=0&&aligned<d.buffer.duration-.01&&Math.abs(aligned-p)>.008)play(d,context.currentTime,aligned,{loopRegion:loop,fade:.035});
+ }
+ notify("Deck "+d.id.toUpperCase()+" BPM 已同步"+(d.playing&&target.playing&&d.quantize?" · 相位对齐":""));
+}
 function beatDuration(d){return 60/(d.bpm||128);}
 function applyLoop(d,source,p,tail=false){
  const span=beatDuration(d)*8,beat=beatDuration(d),end=d.buffer.duration;
- let start=d.beatOffset+Math.floor(((tail?end-span:p)-d.beatOffset)/beat)*beat;
- start=Math.max(0,Math.min(start,end-span));source.loopStart=start;source.loopEnd=Math.min(end,start+span);source.loop=source.loopEnd-source.loopStart>.3;
+ let start=tail?snapDeckBeat(d,end-span,"down",true):d.quantize?snapDeckBeat(d,p,"down"):p;
+ start=Math.max(0,Math.min(start,end-span));setSourceLoop(d,source,start,Math.min(end,start+span));
 }
 function toggleLoop(d){
  if(pendingTransition)cancelTransition();
@@ -159,7 +308,7 @@ function toggleLoop(d){
 function ensureTailLoop(d){
  if(!d.source||d.loop||d.autoLoop)return;
  const p=position(d);d.autoLoop=true;applyLoop(d,d.source,p,true);
- if(p>=d.source.loopEnd-.02)play(d,context.currentTime,d.source.loopStart);
+ const loop=sourceLoop(d);if(loop&&p>=loop.end-.02)play(d,context.currentTime,loop.start,{loopRegion:loop,fade:.025});
  setStatus(d,"PLAYING","等待下一首，循环乐段中");
 }
 function releaseAutoLoop(d){
@@ -231,7 +380,8 @@ function applyTrackAnalysis(d,info,refreshPlan=true){
  const oldCue=d.cue;
  d.analysis=info;d.key=info.key||null;
  if(Number.isFinite(info.bpm)&&info.bpm>=30&&info.bpm<=300)d.bpm=info.bpm;
- if(Number.isFinite(info.beatOffset)&&info.beatOffset>=0)d.beatOffset=info.beatOffset;
+ if(Number.isFinite(info.beatOffset)&&info.beatOffset>=0)d.baseBeatOffset=info.beatOffset;
+ rebuildBeatGrid(d);
  if(!d.manualCue){
   d.cue=Math.min(d.beatOffset,d.buffer.duration-.01);
   if(!d.playing&&Math.abs(d.offset-oldCue)<.06)d.offset=d.cue;
@@ -285,11 +435,12 @@ async function waitForTrackAnalysis(tracks,timeoutMs=4500){
 async function installTrack(d,array,name,target,generated){
  if(d.playing)throw Error("请先停止该 Deck，再更换音乐");
  if(pendingTransition)cancelTransition();
- const buffer=await context.decodeAudioData(array);
+ const buffer=typeof array?.getChannelData==="function"?array:await context.decodeAudioData(array);
+ if(d.playing)throw Error("请先停止该 Deck，再更换音乐");
  if(!buffer.duration||buffer.duration<.1)throw Error("无法解析音频");
  const info=analyze(buffer,Number.isFinite(target)&&target>=30&&target<=300?target:128);
- d.analysisAbort?.abort();d.analysis=null;d.deferredAnalysis=null;d.key=null;d.generated=generated;d.manualCue=false;
- d.buffer=buffer;d.bpm=info.bpm;d.beatOffset=info.beatOffset;d.rate=1;d.cue=Math.min(info.beatOffset,buffer.duration-.01);d.offset=d.cue;d.loop=false;d.autoLoop=false;d.trackName=name;d.peaks=waveformPeaks(buffer);d.serial++;
+ d.analysisAbort?.abort();d.analysis=null;d.deferredAnalysis=null;d.key=null;d.generated=generated;d.manualCue=false;d.setRetired=false;d.setItem=null;
+ d.buffer=buffer;d.bpm=info.bpm;d.beatOffset=info.beatOffset;d.rate=1;d.cue=Math.min(info.beatOffset,buffer.duration-.01);d.offset=d.cue;d.loop=false;d.autoLoop=false;d.trackName=name;d.peaks=waveformPeaks(buffer);d.serial++;resetTempo(d);
  $("name-"+d.id).textContent=name;$("name-"+d.id).title=name;
  setStatus(d,"READY","音乐已准备就绪");invalidateBridge();
  analyzeTrackInBackground(d,buffer,generated?target:null);
@@ -334,9 +485,8 @@ function nextBeatDelay(d){
  return lookahead+((d.beatOffset-p)%period+period)%period/d.rate;
 }
 function transitionCue(d,mode=mixMode()){
- if(mode==="fade")return d.cue;
- const beat=beatDuration(d),aligned=d.beatOffset+Math.ceil((d.cue-d.beatOffset)/beat-1e-6)*beat;
- return aligned<d.buffer.duration-.1?Math.max(0,aligned):d.cue;
+ if(mode==="fade"||!d.quantize)return d.cue;
+ return snapDeckBeat(d,d.cue);
 }
 function transitionLabel(label="⇄ 智能转场",disabled=false){
  const button=$("transition");button.textContent=label;button.disabled=disabled;
@@ -346,14 +496,15 @@ let automaticSelection=null;
 function automaticCueEnabled(){return $("auto-cue").checked;}
 function plannerTrack(d){
  return {duration:d.buffer.duration,position:position(d),bpm:d.bpm,beatOffset:d.beatOffset,rate:d.rate,
-  cue:transitionCue(d),manualCue:d.manualCue,analysis:d.analysis,
-  loop:d.source?.loop?{start:d.source.loopStart,end:d.source.loopEnd}:null};
+  pitchRate:(d.sourceTempo||tempoRepresentation(d)).locked?1:d.rate,keyLock:d.keyLock,
+  cue:transitionCue(d),manualCue:d.manualCue,analysis:d.analysisGrid||d.analysis,loop:sourceLoop(d)};
 }
-function selectMixPlan(out,incoming,manual,useAI){
+function selectMixPlan(out,incoming,manual,useAI,forceRaw=false){
  const mode=mixMode(),autoCue=automaticCueEnabled(),fadeBars=Number($("fade-bars").value);
  const left=plannerTrack(out),right=plannerTrack(incoming);
- const cacheKey=JSON.stringify([out.id,out.serial,incoming.serial,out.rate,incoming.rate,incoming.cue,incoming.manualCue,
-  out.analysis?.bpm,incoming.analysis?.bpm,mode,autoCue,fadeBars,useAI,left.loop]);
+ if(forceRaw)right.keyLock=false;
+ const cacheKey=JSON.stringify([out.id,out.serial,incoming.serial,out.rate,incoming.rate,incoming.cue,incoming.manualCue,left.pitchRate,right.keyLock,
+  out.analysis?.bpm,incoming.analysis?.bpm,out.gridShift,incoming.gridShift,out.quantize,incoming.quantize,mode,autoCue,fadeBars,useAI,left.loop]);
  if(!manual&&automaticSelection?.key===cacheKey)return automaticSelection.plan;
  const plan=TransitionPlanner.select({out:left,incoming:right,manual,useAI,autoCue,mode,fadeBars,inferenceSeconds:bridgeInferenceSeconds});
  if(!manual)automaticSelection={key:cacheKey,plan};
@@ -374,16 +525,17 @@ function holdPattern(out,plan){
  if(p>=plan.phraseEnd-.015){
   play(out,context.currentTime,plan.anchor);
  }
- out.source.loopStart=plan.anchor;out.source.loopEnd=plan.phraseEnd;out.source.loop=true;
+ setSourceLoop(out,out.source,plan.anchor,plan.phraseEnd);
  setStatus(out,"PLAYING","等待 AI 转场 · 保留当前乐句");
 }
 function plannedBeatDelay(out,plan){
  const p=position(out),lookahead=.075,lead=lookahead*out.rate;
  if(p+lead<=plan.anchor)return Math.max(lookahead,(plan.anchor-p)/out.rate);
- if(out.source?.loop){
-  const length=out.source.loopEnd-out.source.loopStart;
-  if(length>.1&&plan.anchor>=out.source.loopStart-.002&&plan.anchor<out.source.loopEnd){
-   let wrap=out.source.loopEnd-p+plan.anchor-out.source.loopStart;
+ const loop=sourceLoop(out);
+ if(loop){
+  const length=loop.end-loop.start;
+  if(length>.1&&plan.anchor>=loop.start-.002&&plan.anchor<loop.end){
+   let wrap=loop.end-p+plan.anchor-loop.start;
    if(wrap<lead)wrap+=length;
    return Math.max(lookahead,wrap/out.rate);
   }
@@ -391,7 +543,7 @@ function plannedBeatDelay(out,plan){
  return nextBeatDelay(out);
 }
 function holdOutgoing(wait){
- if(!wait.out.playing||(!wait.useAI&&!wait.analysisWaiting))return;
+ if(!wait.out.playing||(!wait.useAI&&!wait.analysisWaiting&&!wait.tempoWaiting))return;
  if(wait.plan&&wait.patternHold)holdPattern(wait.out,wait.plan);
  else if(remaining(wait.out)<Math.max(4,beatDuration(wait.out)*9))ensureTailLoop(wait.out);
 }
@@ -425,7 +577,12 @@ async function smartTransition(manual=true){
  if(transition||pendingTransition||!context)return;
  let out=active?decks[active]:null;if(!out?.playing)out=Object.values(decks).find(d=>d.playing);
  const incoming=out&&other(out);
- if(!out||!incoming.buffer||incoming.generating){if(manual)notify("请先准备另一侧音乐并播放当前 Deck",true);return;}
+ if(!out||!incoming.buffer||incoming.generating||(setSession.running&&!setSession.deckReady(incoming))){if(manual)notify("请先准备另一侧音乐并播放当前 Deck",true);return;}
+ if([out,incoming].some(d=>d.tempoPending||d.tempoTarget!=null)){
+  if(manual)notify("正在准备保调变速，请稍后转场");
+  if(!manual&&remaining(out)<Math.max(4,beatDuration(out)*9))ensureTailLoop(out);
+  return;
+ }
  const mode=mixMode(),useAI=$("ai-bridge").checked;
  const patternHold=useAI&&config.mode!=="demo"&&config.mode!=="generic";
  const wait={out,incoming,manual,useAI,plan:null,patternHold,analysisWaiting:true};
@@ -438,22 +595,31 @@ async function smartTransition(manual=true){
  if(pendingTransition!==wait)return;
  if(!out.playing||incoming.generating){cancelTransition();return;}
  wait.analysisWaiting=false;
- const plan=selectMixPlan(out,incoming,manual,patternHold),cue=plan.cue;
- wait.plan=plan;wait.key=bridgeKey(out,incoming,cue,plan);
+ let plan=selectMixPlan(out,incoming,manual,patternHold);
+ wait.plan=plan;wait.tempoWaiting=true;
+ transitionLabel("正在准备 Key Lock…",true);incoming.tempoPending=true;updateTimingStatus(incoming);holdOutgoing(wait);
+ let incomingTempo;
+ try{incomingTempo=await prepareDeckTempo(incoming,plan.incomingRate);}
+ catch(error){if(pendingTransition===wait)incomingTempo=TempoEngine.raw(incoming.buffer,plan.incomingRate,error.message);}
+ if(incoming.tempoTarget==null){incoming.tempoPending=false;updateTimingStatus(incoming);}
+ if(pendingTransition!==wait||!out.playing||incoming.generating||!incomingTempo){if(pendingTransition===wait)cancelTransition();return;}
+ wait.tempoWaiting=false;
+ if(incomingTempo.fallback&&incoming.keyLock){plan=selectMixPlan(out,incoming,manual,patternHold,true);wait.plan=plan;}
+ const cue=plan.cue;wait.key=bridgeKey(out,incoming,cue,plan);
  displayMatchPlan(out,incoming,plan);
  transitionLabel(useAI?"正在准备 AI 转场…":"正在对齐选定乐句…",true);
  let readyBridge=null;
  if(useAI){
   $("session-state").textContent="等待 AI 转场音乐";
   holdOutgoing(wait);
-  readyBridge=await ensureBridge(out,incoming,cue,plan,manual);
+  readyBridge=await ensureBridge(out,incoming,cue,plan,manual,incomingTempo);
   if(pendingTransition!==wait)return;
  }
  if(!out.playing||incoming.generating||wait.key!==bridgeKey(out,incoming,cue,plan)){
   cancelTransition();return;
  }
  pendingTransition=null;
- setRate(incoming,plan.incomingRate);
+ applyPreparedTempo(incoming,plan.incomingRate,incomingTempo);
  // Keep the selected source phrase available if generation is delayed or
  // the current recording would otherwise end before the requested overlap.
  if(!out.source?.loop&&(position(out)+.075*out.rate>plan.anchor||
@@ -468,7 +634,7 @@ async function smartTransition(manual=true){
  // the planned boundary can be reached without another loop iteration.
  if(readyBridge&&out.autoLoop&&!out.loop){
   const at=position(out)+delay*out.rate;
-  if(at<out.source.loopEnd-.025&&out.buffer.duration-at>duration*out.rate+.1)releaseAutoLoop(out);
+  const loop=sourceLoop(out);if(loop&&at<loop.end-.025&&out.buffer.duration-at>duration*out.rate+.1)releaseAutoLoop(out);
  }
  transition={out,incoming,start,duration,end:start+duration,cue,plan,ai:false,aiFallback:useAI&&!readyBridge};
  const from=Number($("crossfade").value)/100,to=out.id==="a"?1:0;
@@ -485,8 +651,9 @@ async function smartTransition(manual=true){
   };
   const pairEnvelope=x=>Math.sqrt(Math.max(0,1-Math.pow(aiEnvelope(x)*level.match,2)));
   const cross=x=>from+(to-from)*smoothStep(x);
-  bridgeSource=context.createBufferSource();bridgeSource.buffer=readyBridge.buffer;bridgeSource.playbackRate.value=bridgeRate;
-  bridgeSource.connect(bridgeLow);bridgeSource.start(start+offset,bridgeCue,span*bridgeRate);
+  const bridgeTempo=readyBridge.tempo&&Math.abs(readyBridge.tempo.rate-bridgeRate)<1e-6?readyBridge.tempo:TempoEngine.raw(readyBridge.buffer,bridgeRate);
+  bridgeSource=context.createBufferSource();bridgeSource.buffer=bridgeTempo.buffer;bridgeSource.playbackRate.value=bridgeTempo.nativeRate;
+  bridgeSource.connect(bridgeLow);bridgeSource.start(start+offset,bridgeCue*bridgeTempo.scale,span*bridgeRate*bridgeTempo.scale);
   scheduleFade(decks.a.fade,curve(x=>Math.cos(cross(x)*Math.PI/2)*pairEnvelope(x)),start,duration);
   scheduleFade(decks.b.fade,curve(x=>Math.sin(cross(x)*Math.PI/2)*pairEnvelope(x)),start,duration);
   scheduleFade(bridgeGain,curve(x=>aiEnvelope(x)*level.gain),start,duration);
@@ -494,7 +661,7 @@ async function smartTransition(manual=true){
   bridgeLow.gain.cancelScheduledValues(start);
   bridgeLow.gain.setValueAtTime(mode==="beat"?-18:0,start);
   play(incoming,start,cue);transition.ai=true;
-  $("bridge-status").textContent="AI 转场进行中 · "+mixingDescription(mode);
+  $("bridge-status").textContent="AI 转场进行中 · "+mixingDescription(mode)+(bridgeTempo.fallback?" · AI 片段保调失败":"");
  }else{
   play(incoming,start,cue);
   scheduleFade(decks.a.fade,curve(x=>Math.cos((from+(to-from)*smoothStep(x))*Math.PI/2)),start,duration);
@@ -513,7 +680,7 @@ function completeTransition(){
  const {out,incoming,aiFallback}=transition;stop(out,true);
  if(bridgeSource){try{bridgeSource.disconnect();}catch{}bridgeSource=null;bridgeGain.gain.value=0;holdParam(bridgeLow.gain);bridgeLow.gain.setValueAtTime(0,context.currentTime);}
  incoming.autoLoop=false;active=incoming.id;transition=null;invalidateBridge();flushTrackAnalysis();setCrossfade(active==="a"?0:100);transitionLabel();$("bridge-status").textContent=aiFallback?"AI 转场不可用 · 已完成备用混音":"转场完成";
- if(auto)generate(out,true);
+ if(setSession.running){setSession.retire(out);if(auto)setSession.loadNext(out);}else if(auto)generate(out,true);
 }
 function cancelTransition(){
  if(pendingTransition){
@@ -543,13 +710,18 @@ function wavSnippet(buffer,start,seconds,playbackRate=1){
  }
  let str="";for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(str);
 }
+function tempoSnippet(representation,start,seconds){
+ // Extract exactly the audio representation the live player will use,
+ // including original pitch when a deck's Key Lock is active.
+ return wavSnippet(representation.buffer,start*representation.scale,seconds*representation.scale,representation.nativeRate);
+}
 function invalidateBridge(){bridge=null;bridgeJob=null;automaticSelection=null;}
 function bridgeKey(out,incoming,cue,plan){
- return JSON.stringify([out.id,out.serial,incoming.serial,Math.round(out.bpm*out.rate*100),Math.round(cue*1000),mixMode(),plan&&[
+ return JSON.stringify([out.id,out.serial,incoming.serial,Math.round(out.bpm*out.rate*100),Math.round(cue*1000),mixMode(),out.keyLock,incoming.keyLock,(out.sourceTempo||tempoRepresentation(out)).locked,out.gridShift,incoming.gridShift,plan&&[
   Math.round(plan.anchor*1000),Math.round(plan.phraseEnd*1000),Math.round(plan.rightSeconds*1000),Math.round(plan.incomingRate*1000),Math.round(plan.mixSeconds*1000),plan.modelSeconds
  ],config.mode,config.url,config.model]);
 }
-function ensureBridge(out,incoming,cue,plan,retry=false){
+function ensureBridge(out,incoming,cue,plan,retry=false,incomingTempo=null){
  if(config.mode==="demo"||config.mode==="generic"){
   $("bridge-status").textContent="此后端不支持 AI 转场 · 将使用所选混音方式";return Promise.resolve(null);
  }
@@ -561,8 +733,10 @@ function ensureBridge(out,incoming,cue,plan,retry=false){
  job.promise=(async()=>{
   try{
    const started=performance.now();
-   const left=wavSnippet(out.buffer,plan.anchor,plan.phraseEnd-plan.anchor,out.rate);
-   const right=wavSnippet(incoming.buffer,cue,plan.rightSeconds,plan.incomingRate);
+   const rightTempo=incomingTempo||await prepareDeckTempo(incoming,plan.incomingRate);
+   if(bridgeJob!==job||key!==bridgeKey(out,incoming,cue,plan))return null;
+   const left=tempoSnippet(out.sourceTempo||tempoRepresentation(out),plan.anchor,plan.phraseEnd-plan.anchor);
+   const right=tempoSnippet(rightTempo,cue,plan.rightSeconds);
    const bpm=Math.round(out.bpm*out.rate);
    const r=await fetch("/transition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...config,left,right,prompt:"Instrumental beat-matched club DJ blend from "+out.trackName+" to "+incoming.trackName+". The provided audio contains the exact upcoming outgoing and incoming musical phrases. Gradually morph their rhythmic patterns, percussion, textures and harmonic character over the entire transition. Use a supportive instrumental arrangement and a continuous groove with no abrupt drop, sudden ending or isolated vocals.",bpm,duration:plan.modelSeconds,from_deck:out.id,to_deck:incoming.id,save:config.save_transitions===true})});
    if(!r.ok)throw Error((await r.json().catch(()=>({detail:r.statusText}))).detail||"转场失败");
@@ -571,7 +745,13 @@ function ensureBridge(out,incoming,cue,plan,retry=false){
    if(bridgeJob!==job)return null;
    if(buffer.duration<2)throw Error("AI 转场片段过短");
    bridgeInferenceSeconds=.65*bridgeInferenceSeconds+.35*Math.max(1,(performance.now()-started)/1000);
-   bridge={key,buffer,info:analyze(buffer,bpm)};
+   const info=analyze(buffer,bpm),rate=mixMode()!=="fade"?TransitionPlanner.tempoRate({bpm:out.bpm,rate:out.rate},{bpm:info.bpm,rate:1},mixMode()):1;
+   let tempo=TempoEngine.raw(buffer,rate);
+   if(out.keyLock||incoming.keyLock){
+    try{tempo=await TempoEngine.prepare(context,buffer,rate);}catch(error){tempo=TempoEngine.raw(buffer,rate,error.message);}
+   }
+   if(bridgeJob!==job||key!==bridgeKey(out,incoming,cue,plan))return null;
+   bridge={key,buffer,info,tempo};
    $("bridge-status").textContent="AI 过渡片段就绪 · "+buffer.duration.toFixed(1)+"s";
    return bridge;
   }catch(err){
@@ -586,34 +766,36 @@ function maybeBridge(){
  const out=active?decks[active]:Object.values(decks).find(d=>d.playing);
  if(!out?.playing)return;
  const incoming=other(out);
- if(!incoming.buffer||incoming.status==="GENERATING"||incoming.status==="ERROR")return;
+ if(!incoming.buffer||incoming.status==="GENERATING"||incoming.status==="ERROR"||(setSession.running&&!setSession.deckReady(incoming)))return;
  if(out.analysisPending||incoming.analysisPending)return;
  const plan=selectMixPlan(out,incoming,false,config.mode!=="demo"&&config.mode!=="generic");
  displayMatchPlan(out,incoming,plan);ensureBridge(out,incoming,plan.cue,plan);
 }
 function autoTick(){
+ setSession.tick();
+ const guided=setSession.running;
  if(pendingTransition){holdOutgoing(pendingTransition);return;}
  if(!auto||!context||transition)return;
  let out=active?decks[active]:null;
  if(!out?.playing){
   out=Object.values(decks).find(d=>d.playing);
   if(!out){
-   const ready=Object.values(decks).find(d=>d.buffer&&!d.generating&&d.status!=="ERROR"&&d.offset<d.buffer.duration-.1);
+   const ready=Object.values(decks).find(d=>d.buffer&&!d.generating&&d.status!=="ERROR"&&(!guided||setSession.deckReady(d))&&d.offset<d.buffer.duration-.1);
    if(ready){active=ready.id;setCrossfade(ready.id==="a"?0:100);play(ready,context.currentTime,ready.offset);maybeBridge();}
-   else if(!decks.a.generating&&Date.now()>(decks.a.retryAfter||0))generate(decks.a,true);
+   else if(!decks.a.generating){if(guided)setSession.loadNext(decks.a);else if(Date.now()>(decks.a.retryAfter||0))generate(decks.a,true);}
    return;
   }active=out.id;
  }
  const next=other(out);
- const nextReady=next.buffer&&!next.generating&&next.status!=="ERROR";
- if(!nextReady&&!next.generating&&Date.now()>(next.retryAfter||0))generate(next,true);
+ const nextReady=next.buffer&&!next.generating&&next.status!=="ERROR"&&(!guided||setSession.deckReady(next));
+ if(!nextReady&&!next.generating){if(guided)setSession.loadNext(next);else if(Date.now()>(next.retryAfter||0))generate(next,true);}
  if(nextReady)maybeBridge();
  const liveAI=$("ai-bridge").checked&&nextReady&&config.mode!=="demo"&&config.mode!=="generic";
  const plan=nextReady&&!out.analysisPending&&!next.analysisPending?selectMixPlan(out,next,false,liveAI):null;
  if(plan)displayMatchPlan(out,next,plan);
  const due=plan?position(out)>=plan.anchor-.6*out.rate:remaining(out)<=fadeLength(out)+.6;
  if(nextReady&&(out.autoLoop||due)){smartTransition(false);return;}
- if(!nextReady&&$("loop-fallback").checked&&remaining(out)<Math.max(4,beatDuration(out)*9))ensureTailLoop(out);
+ if(!nextReady&&(guided||$("loop-fallback").checked)&&remaining(out)<Math.max(4,beatDuration(out)*9))ensureTailLoop(out);
 }
 function drawWave(canvas,d,mini=false){
  const width=canvas.clientWidth,height=canvas.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
@@ -628,11 +810,14 @@ function drawWave(canvas,d,mini=false){
   c.fillStyle=x<=pos?colors[d.id]:d.id==="a"?"#396b68":"#625788";c.fillRect(x,(height-h)/2,bar-1,h);
  }
  if(!mini){
-  const markers=d.analysis?.downbeats?.length?d.analysis.downbeats:Array.from({length:Math.ceil(d.buffer.duration/(beatDuration(d)*4))},(_,i)=>d.beatOffset+i*beatDuration(d)*4);
-  c.strokeStyle="#ffffff20";
-  for(const t of markers){if(t>=d.buffer.duration)break;const x=t/d.buffer.duration*width;c.beginPath();c.moveTo(x,0);c.lineTo(x,height);c.stroke();}
+  const analysis=d.analysisGrid||d.analysis,beat=beatDuration(d),bars=4*beat;
+  const markers=analysis?.downbeats?.length?analysis.downbeats:Array.from({length:Math.ceil(d.buffer.duration/bars)},(_,i)=>d.beatOffset+i*bars);
+  const drawMarkers=(list,style,weight)=>{c.strokeStyle=style;c.lineWidth=weight;c.beginPath();for(const t of list){if(t>=d.buffer.duration)break;if(t<0)continue;const x=t/d.buffer.duration*width;c.moveTo(x,0);c.lineTo(x,height);}c.stroke();};
+  if(beat/d.buffer.duration*width>=4){const beats=analysis?.beats?.length?analysis.beats:Array.from({length:Math.ceil(d.buffer.duration/beat)},(_,i)=>d.beatOffset+i*beat);drawMarkers(beats,"#ffffff12",.7);}
+  drawMarkers(markers,"#ffffff30",1);
+  c.fillStyle=colors[d.id];c.fillRect(Math.max(0,d.cue/d.buffer.duration*width-1),0,2,10);
  }
- if(d.source?.loop){c.fillStyle="#ffffff17";c.fillRect(d.source.loopStart/d.buffer.duration*width,0,(d.source.loopEnd-d.source.loopStart)/d.buffer.duration*width,height);}
+ const loop=sourceLoop(d);if(loop){c.fillStyle="#ffffff17";c.fillRect(loop.start/d.buffer.duration*width,0,(loop.end-loop.start)/d.buffer.duration*width,height);}
  c.fillStyle="#eef1f4";c.fillRect(Math.max(0,pos-1),0,2,height);
 }
 function formatTime(seconds){const s=Math.floor(Math.max(0,seconds||0));return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
@@ -649,7 +834,7 @@ function render(){
   $("bpm-"+d.id).innerHTML=(d.bpm?(d.bpm*d.rate).toFixed(1):"—")+"<small>BPM</small>";
   $("play-"+d.id).textContent=d.playing?"Ⅱ PAUSE":"▶ PLAY";$("loop-"+d.id).classList.toggle("active",d.loop||d.autoLoop);$("sync-"+d.id).classList.toggle("active",Math.abs(d.rate-1)>.001);
   $("disc-"+d.id).style.setProperty("--rotation",(p*100%360)+"deg");
-  const tempo=(d.rate-1)*100;$("tempo-"+d.id).value=tempo;$("tempo-val-"+d.id).textContent=(tempo>0?"+":"")+tempo.toFixed(1)+"%";
+  const tempo=((d.tempoTarget??d.rate)-1)*100;$("tempo-"+d.id).value=tempo;$("tempo-val-"+d.id).textContent=(tempo>0?"+":"")+tempo.toFixed(1)+"%";
   $("overview-"+d.id).textContent=d.buffer?formatTime(p)+" / "+formatTime(dur):d.status==="GENERATING"?"正在生成…":"等待加载";
   drawWave($("wave-"+d.id),d);drawWave($("overview-wave-"+d.id),d,true);updateMeter(d.channelAnalyser,[$("channel-meter-"+d.id)]);
  }
@@ -768,7 +953,7 @@ $("test-backend").onclick=async()=>{
   if(!r.ok||!result.ok)throw Error(result.message||result.detail||"连接失败");status.textContent=result.message||"连接成功";
  }catch(err){status.textContent=err.message;status.className="settings-result error";}finally{button.disabled=false;}
 };
-for(const id of ["a","b"])createDeck(id);createMixer();audioRouting.initializeControls(notify);updateBackend();restoreMixOptions();refreshSessionCache();
+for(const id of ["a","b"])createDeck(id);createMixer();audioRouting.initializeControls(notify);updateBackend();restoreMixOptions();refreshSessionCache();setSession.init();
 $("master").oninput=()=>{const v=Number($("master").value);$("master-value").textContent=v;if(context)master.gain.setTargetAtTime(v/100*.88,context.currentTime,.025);};
 $("crossfade").oninput=()=>{if(transition||pendingTransition)cancelTransition();const v=Number($("crossfade").value);setCrossfade(v);const id=v<50?"a":"b";if(decks[id].playing)active=id;maybeBridge();};
 $("transition").onclick=()=>smartTransition();$("auto-btn").onclick=()=>setAuto(!auto);

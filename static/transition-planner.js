@@ -72,11 +72,13 @@ const TransitionPlanner = (() => {
  }
  function pairAffinity(out, incoming, left,right,incomingRate){
   const leftKey=left?.key||out.analysis?.key,rightKey=right?.key||incoming.analysis?.key;
-  const harmonic=keyAffinity(leftKey,rightKey,out.rate,incomingRate);
+  // Tempo and pitch are independent when either deck uses Key Lock.
+  const leftPitch=out.pitchRate??(out.keyLock?1:out.rate),rightPitch=incoming.keyLock?1:incomingRate;
+  const harmonic=keyAffinity(leftKey,rightKey,leftPitch,rightPitch);
   const count=Math.min(left?.patterns?.length||0,right?.patterns?.length||0);
   const ordered=count?left.patterns.slice(0,count).reduce((sum,pattern,i)=>sum+cosine(pattern,right.patterns[i]),0)/count:.5;
   const rhythm=left&&right ? .55*cosine(left.pattern,right.pattern)+.45*ordered : .5;
-  const chroma=left&&right?cosine(transposeChroma(left.chroma,semitoneShift(out.rate)),transposeChroma(right.chroma,semitoneShift(incomingRate))):.5;
+  const chroma=left&&right?cosine(transposeChroma(left.chroma,semitoneShift(leftPitch)),transposeChroma(right.chroma,semitoneShift(rightPitch))):.5;
   const energy=left&&right?1-Math.abs(left.energy-right.energy):.5;
   const bass=left&&right?1-Math.abs(left.bass-right.bass):.5;
   const boundary=left&&right?(left.boundary+right.boundary)/2:.5;

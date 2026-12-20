@@ -54,14 +54,17 @@ dialog#settings{width:min(735px,calc(100vw - 40px));max-height:calc(100vh - 40px
 .match-status:empty{display:none}
 @media(max-height:950px){.mixoptions{gap:1px}.match-status{padding:3px 6px;margin:4px 0 1px;min-height:17px}.bridge-status{min-height:16px;margin-top:2px}}
 </style>
+<link rel="stylesheet" href="/static/workspace-mode.css">
 </head>
-<body>
-<header class="top"><div class="brand"><span class="mark"><i></i><i></i><i></i><i></i><i></i></span><div>PulseWeave<small>AI DJ WORKSTATION</small></div></div><div class="top-actions"><span id="session-cache-status" class="cache-status" role="status" title="生成的音频临时缓存于本地。自动保存的项目会额外写入 saved-sessions 文件夹。">缓存 —</span><span id="engine-status"><i class="dot"></i>本地 ACE-Step</span><button id="settings-btn">⚙ 设置</button><button id="auto-btn">▶ AUTO DJ</button></div></header>
+<body data-workspace="studio">
+<header class="top"><div class="brand"><span class="mark"><i></i><i></i><i></i><i></i><i></i></span><div>PulseWeave<small>AI DJ WORKSTATION · v0.2</small></div></div><nav class="workspace-tabs" aria-label="工作模式"><button id="workspace-performance" type="button" aria-pressed="false">PERFORMANCE</button><button id="workspace-studio" type="button" aria-pressed="true">STUDIO</button></nav><div class="top-actions"><span id="session-cache-status" class="cache-status" role="status" title="生成的音频临时缓存于本地。自动保存的项目会额外写入 saved-sessions 文件夹。">缓存 —</span><span id="engine-status"><i class="dot"></i>本地 ACE-Step</span><button id="settings-btn">⚙ 设置</button><button id="auto-btn">▶ AUTO DJ</button></div></header>
 <main class="stage"><div class="overview"><div class="deck-a"><div class="overview-head"><b>A · WAVEFORM</b><span id="overview-a">等待加载</span></div><canvas id="overview-wave-a"></canvas></div><div class="deck-b"><div class="overview-head"><b>B · WAVEFORM</b><span id="overview-b">等待加载</span></div><canvas id="overview-wave-b"></canvas></div></div>
 <div class="workspace">
 <section class="deck deck-a" id="deck-a"></section>
 <section class="mixer"><h2>MIXER</h2><div class="mixer-sub">LIVE MASTER</div><div class="master-meter" id="meter"></div><div class="master-volume"><label>MASTER</label><input id="master" type="range" min="0" max="100" value="85"><span id="master-value">85</span></div><div class="channels" id="channels"></div><div class="cue-strip"><h3>HEADPHONES <span id="cue-routing-status" role="status">监听未启用</span></h3><div class="cue-control"><label for="cue-volume">LEVEL</label><input id="cue-volume" type="range" min="0" max="100" value="80" title="耳机监听音量" aria-label="耳机监听音量"><output id="cue-volume-val">80%</output></div><div class="cue-control"><label for="cue-blend">MIX</label><input id="cue-blend" type="range" min="0" max="100" value="0" title="耳机混音比例，左端为 PFL，右端为主音响信号" aria-label="耳机 PFL 与主音响混合比例"><output id="cue-blend-val">PFL</output></div></div><div class="cross-label"><b>A</b><label>CROSSFADER</label><b>B</b></div><input id="crossfade" class="crossfade" type="range" min="0" max="100" value="0" aria-label="交叉淡化"><button class="transition" id="transition">⇄ 智能转场</button><div class="mixoptions"><label>混音长度<select id="fade-bars"><option value="4">4 bars</option><option value="8" selected>8 bars</option><option value="16">16 bars</option></select></label><label>混音模式<select id="mix-mode"><option value="beat">自动 DJ 混音</option><option value="sync">节拍对齐淡化</option><option value="fade">普通交叉淡化</option></select></label><label title="分析两首歌的 BPM、调性和乐句模式，自动选择邻近的转场位置。关闭后使用 CUE 点和普通节拍对齐。"><input type="checkbox" checked id="auto-cue">自动匹配乐句</label><label title="等待下一首音乐生成时，自动循环当前乐段。等待 AI 转场时也会保持音乐连续播放。"><input type="checkbox" checked id="loop-fallback">等下一首时循环</label><label title="保持开启，每次转场会为当前两首曲目准备过渡音乐，生成完成才开始切换。"><input type="checkbox" id="ai-bridge">AI 生成转场片段</label></div><div class="match-status" id="match-status" aria-live="polite">分析音乐后自动选择转场</div><div class="bridge-status" id="bridge-status" aria-live="polite">BPM 同步 · 对齐节拍 · 低频交接</div></section>
-<section class="deck deck-b" id="deck-b"></section></div></main>
+<section class="deck deck-b" id="deck-b"></section></div>
+<div class="live-operations"><section class="operation-card" id="set-queue-panel" aria-label="演出生成队列"></section><section class="operation-card" id="recording-panel" aria-label="混音录制"></section></div>
+<div class="studio-tools"><section class="operation-card" id="set-session-panel" aria-label="AI 演出编排"></section><section class="operation-card" id="library-panel" aria-label="音乐库"></section></div></main>
 <footer class="footer"><span><strong id="session-state">手动模式</strong>　·　Space 播放/暂停　·　T 智能转场</span><span>本地实时音频引擎 · <span id="audio-state">待连接</span></span></footer>
 <dialog id="settings">
 <div class="dialog-head"><h2>工作站设置</h2><button id="close-settings" aria-label="关闭设置">✕</button></div>
@@ -88,6 +91,10 @@ dialog#settings{width:min(735px,calc(100vw - 40px));max-height:calc(100vh - 40px
 <div id="toast" class="toast" role="status"></div>
 <script src="/static/audio-routing.js"></script>
 <script src="/static/transition-planner.js"></script>
+<script src="/static/tempo-engine.js"></script>
+<script src="/static/set-session.js"></script>
+<script src="/static/music-library.js"></script>
 <script src="/static/studio.js"></script>
+<script src="/static/workspace-mode.js"></script>
 </body>
 </html>

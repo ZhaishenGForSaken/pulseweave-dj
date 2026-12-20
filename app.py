@@ -24,6 +24,7 @@ from scipy.io import wavfile
 from scipy.signal import resample_poly
 from starlette.concurrency import run_in_threadpool
 from session_cache import SessionCache
+from music_library import create_library_router
 
 FROZEN = bool(getattr(sys, "frozen", False))
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -32,7 +33,7 @@ DATA_ROOT = Path(os.environ.get("PULSE_DATA_ROOT") or (
     if FROZEN else ROOT
 )).resolve()
 SAVED_ROOT = DATA_ROOT / "saved-sessions"
-VERSION = "0.1.0-alpha.2"
+VERSION = "0.2.0-alpha.1"
 SMOKE_STATUS = None
 LOCAL_ENDPOINT = "http://127.0.0.1:8001"
 GENERATION_TIMEOUT = 1200
@@ -41,6 +42,7 @@ MAX_ANALYSIS_BYTES = 64 * 1024 * 1024
 
 app = FastAPI()
 app.mount("/static", StaticFiles(directory=ROOT / "static", check_dir=False), name="static")
+app.include_router(create_library_router(DATA_ROOT))
 
 
 class BackendConfig(BaseModel):
@@ -493,7 +495,7 @@ def launch(smoke_test=False):
     manager = LocalBackendManager(DATA_ROOT)
     app.state.local_backend = manager
     from PySide6.QtCore import QTimer, QUrl
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
     from PySide6.QtWebEngineWidgets import QWebEngineView
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 
@@ -528,6 +530,27 @@ def launch(smoke_test=False):
             profile.setCachePath(str(DATA_ROOT / "browser-cache"))
     page = QWebEnginePage(profile, view)
     view.setPage(page)
+
+    def save_library_download(download):
+        url = download.url()
+        if (url.scheme() != "http" or url.host() != "127.0.0.1"
+                or url.port() != port or not url.path().startswith("/library/audio/")):
+            download.cancel()
+            return
+        suggested = Path(download.suggestedFileName()).name or "PulseWeave-audio"
+        location, _ = QFileDialog.getSaveFileName(
+            view, "导出音频", str(Path.home() / "Downloads" / suggested),
+            "音频文件 (*.wav *.webm *.ogg *.mp4 *.m4a *.mp3 *.flac *.opus *.aac *.aiff);;所有文件 (*)",
+        )
+        if not location:
+            download.cancel()
+            return
+        destination = Path(location)
+        download.setDownloadDirectory(str(destination.parent))
+        download.setDownloadFileName(destination.name)
+        download.accept()
+
+    profile.downloadRequested.connect(save_library_download)
     def answer_audio_permission(origin, feature):
         # Chromium requires input permission on some systems to reveal output
         # device names. The settings UI requests this only on an explicit refresh.
@@ -558,6 +581,7 @@ def launch(smoke_test=False):
         smoke_mode = os.environ.get("PULSE_SMOKE_MODE", "demo")
         smoke_routing = os.environ.get("PULSE_SMOKE_ROUTING") == "1"
         smoke_model_manager = os.environ.get("PULSE_SMOKE_MODEL_MANAGER") == "1"
+        smoke_v02 = os.environ.get("PULSE_SMOKE_V02") == "1"
         def finish_load(ok):
             if not ok:
                 qt.exit(1)
@@ -609,7 +633,8 @@ def launch(smoke_test=False):
             page.runJavaScript("window.pulseSmokeMode = " + json.dumps(smoke_mode) + ";" +
                                "window.pulseSmokeCache = " + json.dumps(smoke_cache) + ";" +
                                "window.pulseSmokeRouting = " + json.dumps(smoke_routing) + ";" +
-                               "window.pulseSmokeModelManager = " + json.dumps(smoke_model_manager) + ";" + """
+                               "window.pulseSmokeModelManager = " + json.dumps(smoke_model_manager) + ";" +
+                               "window.pulseSmokeV02 = " + json.dumps(smoke_v02) + ";" + """
                 document.body.dataset.smoke = "pending";
                 (async () => {
                     try {
@@ -618,6 +643,7 @@ def launch(smoke_test=False):
                         }
                         config.mode = window.pulseSmokeMode;
                         config.url = "http://127.0.0.1:8001";
+                        updateBackend();
                         const realModel = config.mode === "local";
                         const testCache = window.pulseSmokeCache;
                         const testRouting = window.pulseSmokeRouting;
@@ -687,7 +713,7 @@ def launch(smoke_test=False):
                             }
                         }
                         const until = async predicate => {
-                            const deadline = Date.now() + 35000;
+                            const deadline = Date.now() + (window.pulseSmokeV02 ? 65000 : 35000);
                             while (!predicate()) {
                                 if (Date.now() > deadline) throw Error("Timed out waiting for transition");
                                 await wait(100);
@@ -716,8 +742,77 @@ def launch(smoke_test=False):
                             if (playbackPosition !== undefined && Math.abs(plan.anchor - playbackPosition) > 18) {
                                 throw Error("Automatic transition did not choose a nearby phrase");
                             }
+                            if (mix.incoming.keyLock &&
+                                (!mix.incoming.sourceTempo?.locked || Math.abs(mix.incoming.sourceTempo.nativeRate - 1) > .02)) {
+                                throw Error("Key Lock was not used for synchronized playback");
+                            }
                             return {anchor: plan.anchor, cue: plan.cue, match: plan.match};
                         };
+                        if (window.pulseSmokeV02) {
+                            const click = id => document.getElementById(id).click();
+                            click("workspace-performance");
+                            if (document.body.dataset.workspace !== "performance") throw Error("Performance mode unavailable");
+                            click("workspace-studio");
+                            if (document.body.dataset.workspace !== "studio") throw Error("Studio mode unavailable");
+                            config.save_tracks = true;
+                            config.save_transitions = false;
+                            document.getElementById("master").value = "5";
+                            document.getElementById("master").dispatchEvent(new Event("input"));
+                            document.getElementById("fade-bars").value = "4";
+                            await setSession.start({
+                                duration: 10, styles: "Melodic Techno → Peak-Time Techno",
+                                bpmStart: 126, bpmEnd: 132, energyArc: "rise",
+                                vocalRatio: 20, trackDuration: 30, bufferDepth: 2
+                            });
+                            await until(() => setSession.running && setSession.readyCount() >= 2 &&
+                                Object.values(decks).some(deck => deck.playing));
+                            const readyTracks = setSession.readyCount();
+                            const before = Object.values(decks).find(deck => deck.playing);
+                            if (!before) throw Error("Set session did not begin playback");
+                            const queued = setSession.items.filter(item => item.state === "ready");
+                            if (queued.length < 2 || queued.some(item => !item.plan)) {
+                                throw Error("Generated buffer did not contain planned tracks");
+                            }
+                            click("workspace-performance");
+                            await mixRecording.start("PulseWeave v0.2 mix verification");
+                            await wait(3000);
+                            const recorded = await mixRecording.stop();
+                            if (!recorded?.id || recorded.source !== "recording" || recorded.bytes < 1000) {
+                                throw Error("Master recording was not saved");
+                            }
+                            const recordingResponse = await fetch("/library/audio/" + recorded.id);
+                            if (!recordingResponse.ok) throw Error("Saved recording inaccessible");
+                            const mixAudio = await context.decodeAudioData(await recordingResponse.arrayBuffer());
+                            const samples = mixAudio.getChannelData(0);
+                            let sum = 0;
+                            for (let i = 0; i < samples.length; i += 32) sum += samples[i] * samples[i];
+                            if (mixAudio.duration < 1.5 || sum < 1e-7) throw Error("Recorded master audio is silent or too short");
+                            await setSession.stop();
+                            await until(() => !setSession.running);
+                            if (!Object.values(decks).some(deck => deck.playing)) throw Error("Stopping set planning stopped the music");
+                            if (transition) await until(() => !transition);
+                            const libraryItems = await musicLibrary.refresh(true);
+                            const savedTrack = libraryItems.find(item => item.source === "generated");
+                            if (!savedTrack || !libraryItems.some(item => item.id === recorded.id)) {
+                                throw Error("Library did not index generated music and recordings");
+                            }
+                            const idle = Object.values(decks).find(deck => !deck.playing);
+                            if (!idle) throw Error("No idle deck for library load");
+                            await musicLibrary.load(savedTrack.id, idle.id);
+                            if (!idle.buffer || idle.buffer.duration < 20) throw Error("Library deck loading failed");
+                            click("workspace-performance");
+                            await wait(250);
+                            document.body.dataset.audioProbe = JSON.stringify({
+                                plannedQueueReady: readyTracks,
+                                recordedSeconds: mixAudio.duration,
+                                recordingBytes: recorded.bytes,
+                                libraryItems: libraryItems.length,
+                                libraryLoad: idle.id,
+                                workspaceModes: true
+                            });
+                            document.body.dataset.smoke = "passed";
+                            return;
+                        }
                         let bridgeCalls = 0;
                         const bridgePatterns = [];
                         if (realModel) {
@@ -868,10 +963,20 @@ def launch(smoke_test=False):
             screenshot = os.environ.get("PULSE_SMOKE_SCREENSHOT")
             if screenshot and not view.grab().save(screenshot):
                 print("Could not save requested screenshot.")
-            qt.exit(0 if status.get("title") and status.get("result") == "passed" else 1)
+            exit_status = 0 if status.get("title") and status.get("result") == "passed" else 1
+            studio_screenshot = os.environ.get("PULSE_SMOKE_STUDIO_SCREENSHOT")
+            if studio_screenshot and exit_status == 0:
+                page.runJavaScript("document.getElementById('workspace-studio').click();")
+                def save_studio():
+                    if not view.grab().save(studio_screenshot):
+                        print("Could not save requested Studio screenshot.")
+                    qt.exit(exit_status)
+                QTimer.singleShot(400, save_studio)
+            else:
+                qt.exit(exit_status)
 
         view.loadFinished.connect(finish_load)
-        QTimer.singleShot(180000 if smoke_mode == "local" else 30000, lambda: qt.exit(2))
+        QTimer.singleShot(180000 if smoke_mode == "local" or smoke_v02 else 30000, lambda: qt.exit(2))
     view.load(QUrl(f"http://127.0.0.1:{port}"))
     view.show()
     exit_code = qt.exec()

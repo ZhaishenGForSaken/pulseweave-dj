@@ -1,6 +1,6 @@
 # ACE-Step 1.5 本地音乐服务
 
-适用于 PulseWeave **v0.1.0-alpha.2**。
+适用于 PulseWeave **v0.2.0-alpha.1**。
 
 本地后端通过同一台电脑上的 HTTP 服务运行，PulseWeave 桌面程序仍可独立显示和播放音频。默认服务地址为 http://127.0.0.1:8001。ACE-Step 代码和模型权重由其上游项目提供及授权，PulseWeave 源码发布包只包含工作站、安装脚本和测试。
 
@@ -30,20 +30,12 @@ Windows 安装版的 PulseWeave 自带桌面运行环境。打开设置，选择
 服务启动后，在 PulseWeave 项目目录的 PowerShell 中执行以下命令进行真实模型测试：
 
 ```powershell
-.\.venv\Scripts\python.exe test_local_model.py
-.\.venv\Scripts\python.exe test_local_model.py --prompt "126 BPM instrumental techno, steady kick and rhythmic intro" --bpm 126 --output local-model-smoke-b.wav
+$env:PULSE_SMOKE_MODE = "local"
+.\Launch.bat --smoke-test
+Remove-Item Env:PULSE_SMOKE_MODE
 ```
 
-测试会实际提交 30 秒的 124 BPM Deep House 生成请求，轮询完成状态，下载并检查 WAV 格式及音频时长，输出 local-model-smoke.wav。成功时还会报告完整任务用时和服务返回的 DiT 模型名称。ACE-Step 原生 WAV 可使用 32 位浮点编码。
-
-用以上两首测试音乐验证 AI 转场。独立测试脚本使用 FastAPI TestClient，需要安装可选的 `httpx`：
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install httpx
-.\.venv\Scripts\python.exe test_local_transition.py local-model-smoke.wav local-model-smoke-b.wav
-```
-
-此独立测试将第一首音乐的末尾、第二首音乐的开头提交给 PulseWeave 的 `/transition` 接口，用 ACE-Step 重绘空白的过渡区域，并保存、验证生成的桥接音频。工作站正式使用时会根据实际转场位置选择输入乐句。测试产生的 WAV 仅写入本地，默认不纳入版本管理。
+内置测试会生成歌曲，完成实际音频分析、自动选点与双向 AI 转场。工作站根据实际转场位置选择输入乐句。ACE-Step 原生 WAV 可使用 32 位浮点编码。
 
 ## 安装失败排查
 

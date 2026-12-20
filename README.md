@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.1.0-alpha.2/PulseWeave-Setup-v0.1.0-alpha.2-windows-x64.exe"><strong>Download Windows Installer</strong></a>
+  <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.2.0-alpha.1/PulseWeave-Setup-v0.2.0-alpha.1-windows-x64.exe"><strong>Download Windows Installer</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/ZhaishenGForSaken/pulseweave-dj/releases">Releases</a>
   &nbsp;·&nbsp;
@@ -47,18 +47,21 @@ PulseWeave brings AI music generation and DJ mixing into a single desktop applic
 | **Intelligent song analysis** | Estimate BPM, musical key, beat positions, rhythmic patterns and energy from audio. |
 | **Automatic transitions** | Find nearby compatible phrases, synchronize tempo and blend tracks over 4, 8 or 16 bars. |
 | **AI transition clips** | Generate a musical bridge conditioned on the actual outgoing and incoming phrases with an ACE-Step-compatible backend. |
-| **Auto DJ** | Continuously prepare and mix new tracks while keeping an incoming deck available. |
-| **Live mixing controls** | Per-deck EQ, filter, tempo, volume, CUE, SYNC, loop and crossfader controls. |
+| **AI set planning** | Define a set duration, style progression, BPM range, energy curve and vocal preference. |
+| **Generation queue** | Prepare 2–3 upcoming tracks while the active deck plays, with manual queue controls. |
+| **Live mixing controls** | Key Lock, beat quantization, beatgrid adjustment, EQ, filter, tempo, volume, CUE, SYNC, loop and crossfader. |
 | **Headphone monitoring** | Separate MASTER and headphone outputs, per-deck PFL controls, headphone mix and level. |
-| **Local audio storage** | Optional automatic saving of generated tracks and transition clips, with per-session temporary cache. |
+| **Music library** | Browse saved AI tracks, imported audio and mixes, with search, favorites and deck loading. |
+| **Master recording** | Record and export the live master mix including the transition layer. |
+| **Performance and Studio** | Switch between a focused live deck layout and set planning, generation, and library management. |
 
 ## Installation
 
 ### Windows installer
 
-The current alpha is **v0.1.0-alpha.2**.
+The current alpha is **v0.2.0-alpha.1**.
 
-Download [**PulseWeave Setup for Windows x64**](https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.1.0-alpha.2/PulseWeave-Setup-v0.1.0-alpha.2-windows-x64.exe) from GitHub Releases (approximately 135 MiB).
+Download [**PulseWeave Setup for Windows x64**](https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.2.0-alpha.1/PulseWeave-Setup-v0.2.0-alpha.1-windows-x64.exe) from GitHub Releases.
 
 1. Run the installer and follow the setup wizard.
 2. Launch PulseWeave from the Start menu or optional desktop shortcut.
@@ -66,7 +69,7 @@ Download [**PulseWeave Setup for Windows x64**](https://github.com/ZhaishenGForS
 
 The installer includes the desktop application, Python runtime, Qt WebEngine and audio-processing dependencies. No separate Python setup is required.
 
-The alpha installer is unsigned. A [SHA-256 checksum](https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.1.0-alpha.2/PulseWeave-Setup-v0.1.0-alpha.2-windows-x64.exe.sha256) is available for download verification.
+The alpha installer is unsigned. A [SHA-256 checksum](https://github.com/ZhaishenGForSaken/pulseweave-dj/releases/download/v0.2.0-alpha.1/PulseWeave-Setup-v0.2.0-alpha.1-windows-x64.exe.sha256) is available for download verification.
 
 ## Music generation backends
 
@@ -87,22 +90,27 @@ See the [local model guide](LOCAL-MODEL.md) for detailed hardware and configurat
 
 ```mermaid
 flowchart LR
-    G["Local model / API"] --> D["Deck A and Deck B"]
+    S["AI set plan"] --> Q["Generation queue"]
+    G["Local model / API"] --> Q
+    Q --> D["Deck A and Deck B"]
     F["Imported audio"] --> D
     D --> A["BPM, key, and pattern analysis"]
     A --> P["Automatic phrase planning"]
     P --> B["AI bridge and DSP mixing"]
     D --> B
-    B --> M["Master output"]
+    B --> M["Master output / recording"]
     D --> H["PFL headphone monitoring"]
 ```
 
 ### Continuous DJ workflow
 
-1. Enter a music prompt, target BPM and duration in either deck, or import an audio file.
-2. Play the first track while generating or loading music into the other deck.
-3. Enable automatic phrase matching and use Smart Transition, or turn on Auto DJ for continuous playback.
-4. Adjust EQ, tempo, crossfader and headphone monitoring during the set.
+1. In Studio, configure an AI set with a target duration, changing style, tempo, energy profile and queue depth. Alternatively, generate or import tracks manually.
+2. Start the set and let the generation queue prepare upcoming tracks. You can inspect, reorder or regenerate queue items.
+3. Switch to Performance mode for transport, waveforms, the mixer, queue status and recording controls.
+4. Enable automatic phrase matching and let Auto DJ transition between ready tracks, or manually trigger transitions and adjust mixing controls.
+5. Stop the master recording to retain and export the mix through the music library.
+
+![Studio workspace with AI set planning and the local music library](docs/assets/studio.png)
 
 ### Intelligent phrase matching
 
@@ -112,9 +120,13 @@ With an ACE-Step-compatible backend, the generated transition clip is conditione
 
 Manual CUE override remains available. Right-click a deck's CUE button to set its incoming position; Shift+right-click restores automatic selection.
 
+Key Lock provides pitch-preserving tempo adjustment using overlap-based audio stretching. Quantized transport and beatgrid correction help align music at the beat boundary. Track analysis and the beatgrid remain editable estimates.
+
 ### Audio storage and routing
 
 Enable automatic saving for generated music or AI transition clips independently. Audio and generation metadata are archived in `saved-sessions`. Installed versions store user data in `%LOCALAPPDATA%\PulseWeave`, while source versions store it in the project directory. Temporary session audio is cleared on normal exit.
+
+The Studio music library exposes saved audio, explicitly imported copies and master recordings. Browse, filter, preview, favorite and load tracks onto the decks. Recordings are saved incrementally to the local library and can be downloaded from the workstation.
 
 Select separate MASTER and HEADPHONES output devices in Settings to use PFL preview, headphone volume and the PFL/MASTER blend.
 
@@ -155,7 +167,7 @@ The build scripts create the self-contained desktop bundle and compile the insta
 
 ## Alpha status
 
-PulseWeave is under active development. Audio analysis is optimized for steady-tempo, 4/4 music, and the detected BPM, key and phrase compatibility are estimates. Tempo adjustments currently affect pitch. Audio-device behavior and the quality and stability of long live sets depend on the hardware and music material.
+PulseWeave is under active development. Audio analysis is optimized for steady-tempo, 4/4 music, and the detected BPM, key and phrase compatibility are estimates. Pitch-preserving stretching can affect transients, and unlocked playback changes pitch. Audio-device behavior and the quality and stability of long live sets depend on the hardware and music material.
 
 ## Contributing
 

@@ -1,6 +1,6 @@
 ; Standard per-user Windows installer for the PyInstaller desktop bundle.
 #define MyAppName "PulseWeave"
-#define MyAppVersion "0.1.0-alpha.2"
+#define MyAppVersion "0.2.0-alpha.1"
 #define MyAppExeName "PulseWeave.exe"
 #define MyAppURL "https://github.com/ZhaishenGForSaken/pulseweave-dj"
 
@@ -30,7 +30,7 @@ OutputBaseFilename=PulseWeave-Setup-v{#MyAppVersion}-windows-x64
 Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
-VersionInfoVersion=0.1.0.2
+VersionInfoVersion=0.2.0.1
 VersionInfoProductName=PulseWeave
 VersionInfoDescription=PulseWeave Windows Setup
 VersionInfoTextVersion={#MyAppVersion}

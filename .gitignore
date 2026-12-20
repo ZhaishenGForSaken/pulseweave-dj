@@ -28,6 +28,7 @@ models/
 .cache/
 .session-cache/
 saved-sessions/
+library/
 outputs/
 tmp/
 

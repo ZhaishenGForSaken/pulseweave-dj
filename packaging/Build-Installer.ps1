@@ -10,15 +10,15 @@ $desktopBundle = Join-Path $projectRoot 'dist\PulseWeave'
 $desktopExe = Join-Path $desktopBundle 'PulseWeave.exe'
 $compilerHome = Join-Path $projectRoot 'build\InnoSetup'
 $installerScript = Join-Path $PSScriptRoot 'PulseWeave.iss'
-$outputFile = Join-Path $projectRoot 'dist\PulseWeave-Setup-v0.1.0-alpha.2-windows-x64.exe'
+$outputFile = Join-Path $projectRoot 'dist\PulseWeave-Setup-v0.2.0-alpha.1-windows-x64.exe'
 
 if (-not (Test-Path -LiteralPath $desktopExe -PathType Leaf)) {
     throw 'Desktop executable is missing. Build the PyInstaller onedir bundle in dist\PulseWeave first.'
 }
 
 # Do not accidentally publish a build directory that was used for local data.
-$privateDirectories = @('.git', '.venv', '.cache', '.session-cache', 'saved-sessions', 'local-model', 'managed-model', 'checkpoints')
-$privateExtensions = @('.safetensors', '.ckpt', '.gguf', '.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.aiff', '.log')
+$privateDirectories = @('.git', '.venv', '.cache', '.session-cache', 'saved-sessions', 'library', 'recordings', 'local-model', 'managed-model', 'checkpoints')
+$privateExtensions = @('.safetensors', '.ckpt', '.gguf', '.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.aiff', '.webm', '.log')
 $privateFiles = Get-ChildItem -LiteralPath $desktopBundle -Recurse -Force | Where-Object {
     ($_.PSIsContainer -and $_.Name -in $privateDirectories) -or
     (-not $_.PSIsContainer -and ($_.Name -eq '.env' -or $_.Name -like '.env.*' -or $_.Extension -in $privateExtensions))
